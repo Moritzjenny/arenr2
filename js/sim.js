@@ -110,11 +110,10 @@ export class Game {
   tick() {
     this.t++;
     for (const p of this.players) {
+      // An input, or a list of inputs to apply in order (remote players: each input exactly once,
+      // so client-side prediction matches; an empty list means "no input arrived, wait a tick").
       const inp = this.inputs.get(p.id) || { h: 0, c: [0, 0, 0, 0] };
-      if (!p.lc) p.lc = inp.c.slice();
-      const pressed = inp.c.map((v, i) => v !== p.lc[i]);
-      p.lc = inp.c.slice();
-      this.stepPlayer(p, inp.h, pressed, Number.isFinite(inp.a) ? inp.a : null);
+      for (const i of Array.isArray(inp) ? inp : [inp]) this.applyInput(p, i);
     }
     this.stomps();
     this.stepItems();
@@ -129,6 +128,13 @@ export class Game {
   }
 
   // ---------------- players ----------------
+  applyInput(p, inp) {
+    if (!p.lc) p.lc = inp.c.slice();
+    const pressed = inp.c.map((v, i) => v !== p.lc[i]);
+    p.lc = inp.c.slice();
+    this.stepPlayer(p, inp.h, pressed, Number.isFinite(inp.a) ? inp.a : null);
+  }
+
   stepPlayer(p, h, pr, aim) {
     if (p.s === 'wait') return;
     if (p.inv > 0) p.inv--;

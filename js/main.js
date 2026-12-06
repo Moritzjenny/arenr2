@@ -20,7 +20,14 @@ const input = new Input(canvas);
 
 let mode = null, myId = null, game = null, peer = null, roomCode = '';
 const conns = new Map();
-let myPos = null, hostConn = null, snaps = [], clientTick = 0, lastFrame = 0, lastSend = 0, lastSent = '';
+let myPos = null, hostConn = null, snaps = [], clientTick = 0, lastFrame = 0;
+// Host: per-client input queues (one input consumed per tick) and the last input seq applied.
+const queues = new Map(), acks = new Map();
+// Client prediction: our own player is simulated locally so inputs show instantly; each snapshot
+// resets it to the host's state and replays the inputs the host hasn't processed yet.
+const predGame = new Game();
+predGame.emit = () => {};
+let pred = null, history = [], seq = 0, predAcc = 0, offX = 0, offY = 0;
 
 // ---------- menu ----------
 const params = new URLSearchParams(location.search);
@@ -97,9 +104,14 @@ async function startHost(name, attempt = 0) {
       if (!d || d.k !== 'i' || !conns.has(conn.peer)) return;
       const c = Array.isArray(d.c) ? d.c.slice(0, 4).map(n => n | 0) : [0, 0, 0, 0];
       while (c.length < 4) c.push(0);
-      game.inputs.set(conn.peer, { h: d.h & 511, c, a: Number.isFinite(d.a) ? d.a : null });
+      let q = queues.get(conn.peer);
+      if (!q) queues.set(conn.peer, q = []);
+      q.push({ s: d.s | 0, h: d.h & 511, c, a: Number.isFinite(d.a) ? d.a : null });
     });
-    const drop = () => { if (conns.delete(conn.peer)) game.removePlayer(conn.peer); };
+    const drop = () => {
+      queues.delete(conn.peer); acks.delete(conn.peer);
+      if (conns.delete(conn.peer)) game.removePlayer(conn.peer);
+    };
     conn.on('close', drop);
     conn.on('error', drop);
   });
@@ -122,18 +134,35 @@ function startHostTicker() {
       acc -= STEP;
       const me = game.players.find(p => p.id === myId);
       game.inputs.set(myId, input.state(me && { x: me.x + 3, y: me.y + 6 }));
+      for (const [id, q] of queues) {
+        if (q.length > 12) q.splice(0, q.length - 12);  // very far behind: give up on the oldest
+        const batch = q.splice(0, q.length > 1 ? 3 : 1); // usually 1; catch up after a late packet
+        game.inputs.set(id, batch);
+        if (batch.length) acks.set(id, batch[batch.length - 1].s);
+      }
       game.tick();
       if (game.t % SEND_EVERY === 0) {
         const msg = { k: 's', ...game.snapshot() };
-        for (const c of conns.values()) if (c.open) c.send(msg);
+        for (const c of conns.values()) {
+          if (!c.open) continue;
+          const p = game.players.find(q => q.id === c.peer);
+          c.send({ ...msg, ak: acks.get(c.peer) || 0, me: p ? selfState(p) : null });
+        }
       }
     }
   };
 }
 
+// Exact (unrounded) state of a client's own player, including internal timers, for prediction.
+function selfState(p) {
+  const { x, y, vx, vy, f, hp, w, n, s, tm, alive, inv, g, onPlat, blk, coyote, jbuf, drop, lock, act, mel, aimA, lc } = p;
+  return { x, y, vx, vy, f, hp, w, n, s, tm, alive, inv, g, onPlat, blk, coyote, jbuf, drop, lock, act, mel, aimA, lc };
+}
+
 // ---------- client ----------
 async function startJoin(code, name) {
   roomCode = code;
+  pred = null; history = []; seq = 0; predAcc = 0; offX = offY = 0; snaps = [];
   peer = new Peer({ config: { iceServers: await iceServers() } });
   peer.on('open', id => {
     myId = id;
@@ -148,6 +177,7 @@ async function startJoin(code, name) {
         if (last && d.t <= last.t) return; // out-of-order
         d.recv = performance.now();
         snaps.push(d);
+        reconcile(d);
         if (snaps.length > 60) snaps.shift();
       } else if (d.k === 'full') fatal('That room is full (8 players).');
     });
@@ -186,12 +216,38 @@ function clientView(dt) {
   };
 }
 
-function sendInput(now) {
-  const s = input.state(myPos), key = s.h + ':' + s.c.join(',') + ':' + s.a;
-  if (key !== lastSent || now - lastSend > 50) {
-    if (hostConn && hostConn.open) hostConn.send({ k: 'i', h: s.h, c: s.c, a: s.a });
-    lastSent = key; lastSend = now;
+// Same per-player step the host runs in Game.tick(), for our own player only.
+function predictStep(p, inp) {
+  predGame.items = [];
+  predGame.players = [p];
+  predGame.applyInput(p, inp);
+}
+
+function reconcile(d) {
+  if (!d.me) { pred = null; return; }
+  history = history.filter(e => e.s > d.ak);
+  const p = { ...d.me, id: myId, hitSet: new Set(), lc: d.me.lc ? d.me.lc.slice() : null };
+  for (const e of history) predictStep(p, e);
+  if (pred) { // keep the drawn position continuous and blend the correction out over a few frames
+    offX += wdelta(p.x, pred.x, W); offY += wdelta(p.y, pred.y, H);
+    if (Math.hypot(offX, offY) > 24) offX = offY = 0; // respawn / big correction: just snap
   }
+  pred = p;
+}
+
+// Fixed 60 Hz: sample input, send it with a sequence number, and apply it to our predicted player.
+function clientTicks(dt) {
+  predAcc = Math.min(predAcc + dt, 250);
+  while (predAcc >= STEP) {
+    predAcc -= STEP;
+    const inp = { s: ++seq, ...input.state(myPos) };
+    if (hostConn && hostConn.open) hostConn.send({ k: 'i', s: inp.s, h: inp.h, c: inp.c, a: inp.a });
+    history.push(inp);
+    if (history.length > 180) history.shift();
+    if (pred) predictStep(pred, inp);
+  }
+  const k = Math.pow(0.8, dt / STEP);
+  offX *= k; offY *= k;
 }
 
 // ---------- render loop + HUD ----------
@@ -220,10 +276,19 @@ function frame(now) {
   let view = null;
   if (mode === 'host') view = game.snapshot();
   else if (mode === 'client') {
+    clientTicks(dt);
     view = clientView(dt);
-    const me = view && view.p.find(p => p.i === myId);
-    myPos = me ? { x: me.x + 3, y: me.y + 6 } : null;
-    sendInput(now);
+    if (view && pred) {
+      const x = mod(pred.x + offX, W), y = mod(pred.y + offY, H);
+      view = { ...view, p: view.p.map(p => p.i !== myId ? p : {
+        ...p, x, y, vx: pred.vx, vy: pred.vy, f: pred.f, s: pred.s, b: pred.blk ? 1 : 0, g: pred.g ? 1 : 0,
+        w: pred.w, am: pred.n, aim: pred.aimA,
+      }) };
+      myPos = { x: pred.x + 3, y: pred.y + 6 };
+    } else {
+      const me = view && view.p.find(p => p.i === myId);
+      myPos = me ? { x: me.x + 3, y: me.y + 6 } : null;
+    }
   }
   renderer.draw(view, myId);
   updateHud(view);
