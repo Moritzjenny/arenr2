@@ -7,7 +7,7 @@ import { Input } from './input.js';
 import { initAudio } from './sfx.js';
 import { iceServers } from './ice.js';
 
-const PREFIX = 'arenr-v1-';
+const PREFIX = 'arenr-v2-'; // bump whenever host/client messages change, so mismatched versions can't meet
 const STEP = 1000 / 60;
 const SEND_EVERY = 2;      // host broadcasts every 2nd tick (30 Hz)
 const INTERP_DELAY = 5;    // clients render ~5 ticks (~83 ms) in the past for smooth motion
@@ -184,7 +184,7 @@ async function startJoin(code, name) {
     conn.on('close', () => { if (mode === 'client') fatal('The host left the game.'); });
   });
   peer.on('error', e => {
-    if (e.type === 'peer-unavailable') fatal('Room not found. Ask your friend for a fresh invite link.');
+    if (e.type === 'peer-unavailable') fatal('Room not found. Ask for a fresh invite link, and make sure you both have the latest version (Ctrl+F5).');
     else if (mode !== 'client') fatal(`Connection error (${e.type}).`);
     else console.warn('peer error', e);
   });
@@ -279,7 +279,8 @@ function frame(now) {
     clientTicks(dt);
     view = clientView(dt);
     if (view && pred) {
-      const x = mod(pred.x + offX, W), y = mod(pred.y + offY, H);
+      const frac = predAcc / STEP; // extrapolate within the current tick: smooth on 120/144 Hz screens
+      const x = mod(pred.x + offX + pred.vx * frac, W), y = mod(pred.y + offY + pred.vy * frac, H);
       view = { ...view, p: view.p.map(p => p.i !== myId ? p : {
         ...p, x, y, vx: pred.vx, vy: pred.vy, f: pred.f, s: pred.s, b: pred.blk ? 1 : 0, g: pred.g ? 1 : 0,
         w: pred.w, am: pred.n, aim: pred.aimA,
