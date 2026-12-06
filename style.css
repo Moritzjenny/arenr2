@@ -1,0 +1,71 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: #0e0b14;
+  color: #efe6d4;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+[hidden] { display: none !important; }
+
+.panel {
+  width: 420px;
+  max-width: 94vw;
+  padding: 28px;
+  background: #1b1424;
+  border: 4px solid #3b2d4f;
+  box-shadow: 0 0 0 4px #0e0b14, 0 12px 0 0 #07050a;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+h1 { margin: 0; font-size: 36px; color: #f6d27a; text-align: center; text-shadow: 4px 4px 0 #7d5320; letter-spacing: 4px; }
+.sub { margin: 0 0 8px; text-align: center; color: #a99bbd; }
+label { color: #a99bbd; }
+input {
+  font: inherit; font-size: 12px; padding: 10px; color: #efe6d4;
+  background: #0e0b14; border: 3px solid #3b2d4f; outline: none;
+}
+input:focus { border-color: #c9922e; }
+button {
+  font: inherit; font-size: 11px; padding: 12px; cursor: pointer;
+  color: #1b1424; background: #f6d27a; border: none;
+  box-shadow: inset -4px -4px 0 #c9922e;
+}
+button:hover { background: #ffe39a; }
+button:disabled { opacity: .5; cursor: default; }
+#hostBtn.secondary { background: #3b2d4f; color: #efe6d4; box-shadow: inset -4px -4px 0 #261c33; }
+#status { min-height: 1em; margin: 0; color: #ee8a2e; line-height: 1.6; }
+.keys { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; color: #a99bbd; line-height: 1.5; font-size: 8px; }
+.keys b { color: #efe6d4; }
+.keys i { font-style: normal; color: #6f6285; }
+.dim { color: #6f6285; }
+
+#game-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#topbar { display: flex; gap: 12px; align-items: center; }
+#topbar button { padding: 8px 10px; font-size: 9px; }
+#room { color: #f6d27a; }
+#count { color: #a99bbd; }
+#stage { position: relative; }
+canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #000;
+}
+#banner {
+  position: absolute; left: 0; right: 0; top: 38%;
+  text-align: center; font-size: 16px; color: #f6d27a;
+  text-shadow: 3px 3px 0 #1b1424, -1px -1px 0 #1b1424;
+  pointer-events: none;
+}
+#scores { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; min-height: 14px; }
+.score { display: flex; align-items: center; gap: 6px; }
+.swatch { width: 10px; height: 10px; display: inline-block; }
+.score.me { text-decoration: underline; }
+#controls { color: #6f6285; font-size: 8px; }
+canvas { cursor: crosshair; }

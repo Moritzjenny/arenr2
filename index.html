@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arenr</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <div id="menu" class="panel">
+    <h1>ARENR</h1>
+    <p class="sub">Spears. Shields. Patience.</p>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="12" autocomplete="off" spellcheck="false">
+    <button id="joinBtn" hidden>Join game</button>
+    <button id="hostBtn">Host a game</button>
+    <p id="status"></p>
+    <div class="keys">
+      <div><b>A / D</b> move &nbsp; <b>W / Space</b> jump &nbsp; <b>S</b> drop down</div>
+      <div><b>Mouse</b> aim (you face the cursor)</div>
+      <div><b>Left click</b> attack &nbsp; <b>Right click</b> (hold) shield</div>
+      <div><b>E</b> / <b>middle click</b> throw your weapon at the cursor</div>
+      <div><b>F</b> pick up / swap weapon (empty hands grab automatically)</div>
+      <div class="dim">Weapons drop into the arena over time: sword, spear, axe (breaks shields), bow, javelins.</div>
+      <div class="dim">Controller: left stick move, right stick aim, A jump, RT/X attack, LT/LB shield, RB/Y throw, B swap</div>
+    </div>
+  </div>
+
+  <div id="game-wrap" hidden>
+    <div id="topbar">
+      <span id="room"></span>
+      <button id="copyBtn">Copy invite link</button>
+      <span id="count"></span>
+    </div>
+    <div id="stage">
+      <canvas id="game" width="320" height="176"></canvas>
+      <div id="banner"></div>
+    </div>
+    <div id="scores"></div>
+    <div id="controls">A/D move · W/Space jump (also off walls) · S drop · Mouse aim · LMB attack · RMB shield · E throw · F swap</div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
