@@ -14,21 +14,27 @@ const STUN = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
-let cached = null;
-export async function iceServers() {
-  if (cached) return cached;
+// Fetched once at page load so credentials are ready before the player clicks Host/Join.
+// Refetched after 5 h because the Worker's credentials expire after 6 h.
+let cached = null, fetchedAt = 0;
+export function iceServers() {
+  if (!cached || Date.now() - fetchedAt > 5 * 3600e3) { fetchedAt = Date.now(); cached = load(); }
+  return cached;
+}
+iceServers();
+
+async function load() {
   let turn = TURN_SERVERS;
   if (TURN_CREDENTIALS_URL) {
     try {
       const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 5000);
+      const t = setTimeout(() => ctl.abort(), 3000);
       const res = await fetch(TURN_CREDENTIALS_URL, { signal: ctl.signal });
       clearTimeout(t);
       const list = await res.json();
       if (Array.isArray(list)) turn = [...turn, ...list];
-    } catch (e) { console.warn('TURN credential fetch failed; direct connections only', e); }
+    } catch (e) { fetchedAt = 0; console.warn('TURN credential fetch failed; direct connections only', e); }
   }
   if (!turn.length) console.warn('No TURN server configured: players behind strict NATs will not be able to connect.');
-  cached = [...STUN, ...turn];
-  return cached;
+  return [...STUN, ...turn];
 }
