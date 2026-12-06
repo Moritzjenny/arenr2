@@ -2,10 +2,9 @@
 // a direct connection is impossible (strict NAT / CGNAT), which is what most "friend outside my
 // LAN can't join" cases need. PeerJS's built-in TURN servers no longer exist, so we bring our own.
 //
-// Setup (free): sign up at https://www.metered.ca/tools/openrelay/ , create a TURN app, and paste
-// the "credentials URL" below (looks like https://<app>.metered.live/api/v1/turn/credentials?apiKey=...).
+// Setup: deploy the Cloudflare Worker in ../worker (see its README) and paste its /ice URL below.
 // Any endpoint returning a JSON array of RTCIceServer objects works. Alternatively fill TURN_SERVERS.
-export const TURN_CREDENTIALS_URL = '';
+export const TURN_CREDENTIALS_URL = 'https://arenr-ice.linusfessler.workers.dev/ice';
 export const TURN_SERVERS = [
   // { urls: ['turn:example.com:3478', 'turns:example.com:443?transport=tcp'], username: '...', credential: '...' },
 ];
