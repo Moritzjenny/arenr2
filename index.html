@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0e0b14">
   <title>Arenr</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,32 +19,46 @@
     <p class="sub">Spears. Shields. Patience.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="12" autocomplete="off" spellcheck="false">
+    <label>Your fighter</label>
+    <div id="chars" class="grid"></div>
+    <p id="charDesc" class="dim"></p>
+    <div id="mapSection">
+      <label>Arena</label>
+      <div id="maps" class="grid maps"></div>
+    </div>
     <button id="joinBtn" hidden>Join game</button>
     <button id="hostBtn">Host a game</button>
     <p id="status"></p>
-    <div class="keys">
+    <div class="keys" id="keysHelp">
       <div><b>A / D</b> move &nbsp; <b>W / Space</b> jump &nbsp; <b>S</b> drop down</div>
-      <div><b>Mouse</b> aim (you face the cursor)</div>
-      <div><b>Left click</b> attack &nbsp; <b>Right click</b> (hold) shield</div>
-      <div><b>E</b> / <b>middle click</b> throw your weapon at the cursor</div>
-      <div><b>F</b> pick up / swap weapon (empty hands grab automatically)</div>
-      <div class="dim">Weapons drop into the arena over time: sword, spear, axe (breaks shields), bow, javelins.</div>
-      <div class="dim">Controller: left stick move, right stick aim, A jump, RT/X attack, LT/LB shield, RB/Y throw, B swap</div>
+      <div><b>Mouse</b> aim &nbsp; <b>Left click</b> attack</div>
+      <div><b>Right click</b> (hold) shield, facing the cursor</div>
+      <div><b>Q / Shift</b> ability &nbsp; <b>E</b> throw &nbsp; <b>F</b> pick up / swap</div>
+      <div class="dim">Shields are a second slot and break when they take too much damage. Heavy weapons hit harder. Hide in bushes!</div>
+      <div class="dim">Controller: left stick move, right stick aim, A jump, RT attack, LT shield, Y ability, RB throw, B swap</div>
+    </div>
+    <div class="keys" id="touchHelp" hidden>
+      <div><b>Left thumb</b>: drag anywhere to move, flick up to jump</div>
+      <div><b>Right thumb</b>: ATTACK, SHIELD, SKILL. Attacks aim at the nearest enemy automatically, or drag from the button to aim.</div>
+      <div class="dim">Play in landscape for the best view.</div>
     </div>
   </div>
 
   <div id="game-wrap" hidden>
     <div id="topbar">
       <span id="room"></span>
-      <button id="copyBtn">Copy invite link</button>
+      <button id="copyBtn">Invite</button>
       <span id="count"></span>
     </div>
-    <div id="stage">
-      <canvas id="game" width="320" height="176"></canvas>
-      <div id="banner"></div>
+    <div id="mid">
+      <div id="left" class="side"></div>
+      <div id="stage">
+        <canvas id="game"></canvas>
+        <div id="banner"></div>
+      </div>
+      <div id="right" class="side"></div>
     </div>
-    <div id="scores"></div>
-    <div id="controls">A/D move · W/Space jump (also off walls) · S drop · Mouse aim · LMB attack · RMB shield · E throw · F swap</div>
+    <div id="controls">A/D move · W jump · S drop · Mouse aim · LMB attack · RMB shield · Q ability · E throw · F swap</div>
   </div>
 
   <script type="module" src="js/main.js"></script>

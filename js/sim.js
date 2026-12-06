@@ -1,34 +1,55 @@
-// Authoritative game simulation. Runs only on the host; clients just render snapshots.
-import { TILE, W, H, SPAWNS, ITEM_SPOTS, isSolid, isPlat, mod, wdelta } from './level.js';
+// Authoritative game simulation. Runs on the host; clients run it only for their own player (prediction).
+import { TILE, W, H, SPAWNS, ITEM_SPOTS, isSolid, isPlat, mod, wdelta, setMap, mapIndex } from './level.js';
 
-export const B = { left: 1, right: 2, up: 4, down: 8, jump: 16, attack: 32, throw: 64, block: 128, interact: 256 };
+export const B = { left: 1, right: 2, up: 4, down: 8, jump: 16, attack: 32, throw: 64, block: 128, interact: 256, ability: 512 };
+export const NCOUNT = 5; // press counters: jump, attack, throw, interact, ability
 export const PW = 6, PH = 14;
 export const MAX_PLAYERS = 8;
+export const MAX_HP = 100, MAX_SHIELD = 100, START_SHIELD = 50;
 export const COLORS = ['#d84a3a', '#3f6fe0', '#46b04a', '#e8c23a', '#a455d6', '#ee8a2e', '#3cc4c4', '#e46fb0'];
 export const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Gold', 'Purple', 'Orange', 'Teal', 'Pink'];
+
+// Characters: same body, different headgear and one ability each (cd in ticks, 60 per second).
+export const CHARACTERS = {
+  knight: { name: 'Knight', ability: 'Charge', desc: 'Dash forward and ram the first enemy in your way.', cd: 360 },
+  ranger: { name: 'Ranger', ability: 'Blink', desc: 'Teleport a short distance toward your aim.', cd: 300 },
+  brute: { name: 'Brute', ability: 'Rage', desc: 'For 4 seconds, deal 50% more damage.', cd: 720 },
+  monk: { name: 'Monk', ability: 'Shockwave', desc: 'Blast nearby enemies away from you.', cd: 480 },
+  rogue: { name: 'Rogue', ability: 'Vanish', desc: 'Turn invisible for 3 seconds. Attacking reveals you.', cd: 600 },
+  cleric: { name: 'Cleric', ability: 'Mend', desc: 'Heal 35 HP and repair your shield.', cd: 840 },
+};
+export const CHAR_IDS = Object.keys(CHARACTERS);
 
 // Movement: responsive, but fights stay deliberate through weapon windups.
 const GRAV = 0.22, MAXFALL = 4.2, RUN = 1.35, ACC_G = 0.35, ACC_A = 0.2, JUMP_V = -4.3;
 const WALL_SLIDE = 1.2, WALLJUMP_VX = 1.9, WALLJUMP_VY = -3.9;
-const MAX_HP = 3, INVULN = 50, BLOCK_STAGGER = 32, GUARD_BREAK = 36, HURT_STAGGER = 16;
+const INVULN = 18, BLOCK_STAGGER = 32, GUARD_BREAK = 36, HURT_STAGGER = 14;
 const THROW_WINDUP = 10, THROW_RECOVER = 10;
+const BLOCK_ARC = 1.25; // radians either side of the aim that the shield covers
+const STOMP_DMG = 15;
 
 // melee: wind/act/rec = windup, active and recovery ticks; reach/h/dy = hitbox; kb = knockback.
+// Heavy weapons hit harder; light, fast ones less.
 export const WEAPONS = {
-  fists: { melee: { wind: 6, act: 5, rec: 10, reach: 8, h: 6, dy: 0, dmg: 1, kb: 1.4, lunge: 0.6 } },
-  sword: { melee: { wind: 7, act: 6, rec: 11, reach: 12, h: 10, dy: -1, dmg: 1, kb: 2.0, lunge: 1.0 }, thr: { v: 4.6, dmg: 1 } },
-  spear: { melee: { wind: 11, act: 8, rec: 13, reach: 18, h: 5, dy: 1, dmg: 1, kb: 2.3, lunge: 1.6 }, thr: { v: 5.6, dmg: 1 } },
-  axe: { melee: { wind: 17, act: 7, rec: 18, reach: 13, h: 16, dy: -3, dmg: 2, kb: 3.0, lunge: 0.8, breaker: true }, thr: { v: 4.2, dmg: 2 } },
-  bow: { ranged: { wind: 14, rec: 8, shot: 'arrow', v: 5.6 }, max: 6, start: 4, thr: { v: 4.2, dmg: 1 } },
-  jav: { ranged: { wind: 12, rec: 10, shot: 'jav', v: 4.8 }, max: 4, start: 3 },
+  fists: { melee: { wind: 6, act: 5, rec: 10, reach: 8, h: 6, dy: 0, dmg: 8, kb: 1.4, lunge: 0.6 } },
+  sword: { melee: { wind: 7, act: 6, rec: 11, reach: 12, h: 10, dy: -1, dmg: 20, kb: 2.0, lunge: 1.0 }, thr: { v: 4.6, dmg: 26 } },
+  spear: { melee: { wind: 11, act: 8, rec: 13, reach: 18, h: 5, dy: 1, dmg: 24, kb: 2.3, lunge: 1.6 }, thr: { v: 5.6, dmg: 30 } },
+  axe: { melee: { wind: 17, act: 7, rec: 18, reach: 13, h: 16, dy: -3, dmg: 36, kb: 3.0, lunge: 0.8, breaker: true }, thr: { v: 4.2, dmg: 40 } },
+  bow: { ranged: { wind: 14, rec: 8, shot: 'arrow', v: 5.6, dmg: 12 }, max: 6, start: 4, thr: { v: 4.2, dmg: 8 } },
+  jav: { ranged: { wind: 12, rec: 10, shot: 'jav', v: 4.8, dmg: 22 }, max: 4, start: 3 },
 };
 // Flying / lying item shapes. Pointy items stick into walls; the rest tumble and clatter.
+// art = [width, height, centreX, centreY] of the sprite, used to rest items on top of floors.
 export const ITEMS = {
-  spear: { half: 10, pointy: true, grav: 0.03 }, jav: { half: 7, pointy: true, grav: 0.05 },
-  arrow: { half: 4, pointy: true, grav: 0.025 },
-  sword: { half: 6, grav: 0.09 }, axe: { half: 6, grav: 0.1 }, bow: { half: 6, grav: 0.09 },
+  spear: { half: 10, pointy: true, grav: 0.03, art: [20, 3, 10, 1] },
+  jav: { half: 7, pointy: true, grav: 0.05, art: [14, 3, 7, 1] },
+  arrow: { half: 4, pointy: true, grav: 0.025, art: [9, 3, 4, 1] },
+  sword: { half: 6, grav: 0.09, art: [12, 3, 6, 1] },
+  axe: { half: 6, grav: 0.1, art: [13, 7, 6, 3] },
+  bow: { half: 6, grav: 0.09, art: [5, 13, 2, 6] },
+  shield: { half: 4, grav: 0.1, art: [5, 7, 2, 3] },
 };
-const SPAWN_TABLE = ['sword', 'sword', 'sword', 'spear', 'spear', 'spear', 'axe', 'axe', 'bow', 'bow', 'jav', 'jav'];
+const SPAWN_TABLE = ['sword', 'sword', 'sword', 'spear', 'spear', 'spear', 'axe', 'axe', 'bow', 'bow', 'jav', 'jav', 'shield', 'shield'];
 const MAX_ITEMS = 40;
 
 const r1 = v => Math.round(v * 10) / 10;
@@ -58,9 +79,18 @@ function shuffle(a) {
   return a;
 }
 const near = (p, it) => Math.abs(wdelta(p.x + PW / 2, it.x, W)) < 8 && Math.abs(wdelta(p.y + PH / 2, it.y, H)) < 10;
+// How far below its centre an item's sprite reaches when drawn at angle a.
+function bottomExtent(w, a) {
+  const [aw, ah, cx, cy] = ITEMS[w].art, s = Math.sin(a), c = Math.cos(a);
+  let m = 0;
+  for (const x of [-cx, aw - cx]) for (const y of [-cy, ah - cy]) m = Math.max(m, x * s + y * c);
+  return m;
+}
 
 export class Game {
-  constructor() {
+  constructor(map = 0) {
+    setMap(map);
+    this.map = mapIndex;
     this.players = [];
     this.items = [];
     this.events = [];
@@ -70,12 +100,16 @@ export class Game {
     this.spawnT = 0;
   }
 
-  emit(k, x, y) { this.events.push({ id: ++this.evId, k, x: Math.round(x), y: Math.round(y), t: this.t }); }
+  emit(k, x, y, v) {
+    const e = { id: ++this.evId, k, x: Math.round(x), y: Math.round(y), t: this.t };
+    if (v !== undefined) e.v = v;
+    this.events.push(e);
+  }
 
-  addPlayer(id, name) {
+  addPlayer(id, name, ch) {
     const used = new Set(this.players.map(p => p.c));
     let c = 0; while (used.has(c)) c++;
-    const p = { id, c, name: String(name || COLOR_NAMES[c]).slice(0, 12), score: 0 };
+    const p = { id, c, ch: CHARACTERS[ch] ? ch : 'knight', name: String(name || COLOR_NAMES[c]).slice(0, 12), score: 0 };
     const before = this.players.length;
     this.resetPlayer(p, SPAWNS[rnd(SPAWNS.length)]);
     this.players.push(p);
@@ -85,16 +119,17 @@ export class Game {
 
   removePlayer(id) {
     const p = this.players.find(q => q.id === id);
-    if (p && p.alive) this.dropWeapon(p);
+    if (p && p.alive) { this.dropWeapon(p); this.dropShield(p); }
     this.players = this.players.filter(q => q.id !== id);
     this.inputs.delete(id);
   }
 
   resetPlayer(p, sp) {
     Object.assign(p, {
-      x: sp.x, y: sp.y, vx: 0, vy: 0, f: sp.x < W / 2 ? 1 : -1, hp: MAX_HP, w: 'fists', n: 0,
+      x: sp.x, y: sp.y, vx: 0, vy: 0, f: sp.x < W / 2 ? 1 : -1, hp: MAX_HP, sh: START_SHIELD, w: 'fists', n: 0,
       s: 'idle', tm: 0, alive: true, inv: 60, g: false, onPlat: false, blk: false,
       coyote: 0, jbuf: 0, drop: 0, lock: 0, hitSet: null, aimA: null, act: null, mel: null,
+      cd: 0, rg: 0, hid: 0,
     });
   }
 
@@ -112,7 +147,7 @@ export class Game {
     for (const p of this.players) {
       // An input, or a list of inputs to apply in order (remote players: each input exactly once,
       // so client-side prediction matches; an empty list means "no input arrived, wait a tick").
-      const inp = this.inputs.get(p.id) || { h: 0, c: [0, 0, 0, 0] };
+      const inp = this.inputs.get(p.id) || { h: 0, c: [0, 0, 0, 0, 0] };
       for (const i of Array.isArray(inp) ? inp : [inp]) this.applyInput(p, i);
     }
     this.stomps();
@@ -130,7 +165,8 @@ export class Game {
   // ---------------- players ----------------
   applyInput(p, inp) {
     if (!p.lc) p.lc = inp.c.slice();
-    const pressed = inp.c.map((v, i) => v !== p.lc[i]);
+    const pressed = [];
+    for (let i = 0; i < NCOUNT; i++) pressed.push((inp.c[i] | 0) !== (p.lc[i] | 0));
     p.lc = inp.c.slice();
     this.stepPlayer(p, inp.h, pressed, Number.isFinite(inp.a) ? inp.a : null);
   }
@@ -138,6 +174,9 @@ export class Game {
   stepPlayer(p, h, pr, aim) {
     if (p.s === 'wait') return;
     if (p.inv > 0) p.inv--;
+    if (p.cd > 0) p.cd--;
+    if (p.rg > 0) p.rg--;
+    if (p.hid > 0) p.hid--;
     if (!p.alive) { // corpse just slides and falls
       p.vy = Math.min(p.vy + GRAV, MAXFALL);
       p.vx *= p.g ? 0.8 : 0.98;
@@ -151,7 +190,7 @@ export class Game {
     if (p.lock > 0) p.lock--;
 
     const free = p.s === 'idle';
-    p.blk = free && !!(h & B.block);
+    p.blk = free && !!(h & B.block) && p.sh > 0;
     const dir = (h & B.right ? 1 : 0) - (h & B.left ? 1 : 0);
     p.aimA = aim;
     if (free) {
@@ -159,6 +198,15 @@ export class Game {
       if (aim !== null && Math.abs(Math.cos(aim)) > 0.05) p.f = Math.cos(aim) > 0 ? 1 : -1;
       else if (dir) p.f = dir;
     }
+
+    if (p.s === 'dash') { // knight charge: straight line, no gravity
+      p.vx = p.f * 3.3; p.vy = 0;
+      this.chargeHits(p);
+      if (p.s === 'dash' && --p.tm <= 0) { p.s = 'recover'; p.tm = 8; p.vx *= 0.4; }
+      this.move(p);
+      return;
+    }
+
     const wallR = !p.g && hitsSolid(p.x + 1, p.y, PW, PH);
     const wallL = !p.g && hitsSolid(p.x - 1, p.y, PW, PH);
 
@@ -190,12 +238,13 @@ export class Game {
     if (((wallR && dir > 0) || (wallL && dir < 0)) && p.vy > WALL_SLIDE) p.vy = WALL_SLIDE;
 
     if (free && !p.blk) {
-      if (pr[1]) this.startAttack(p);
+      if (pr[4] && p.cd <= 0) this.useAbility(p);
+      else if (pr[1]) this.startAttack(p);
       else if (pr[2]) this.startThrow(p);
       else if (pr[3]) this.swap(p);
     }
 
-    if (p.s !== 'idle') {
+    if (p.s !== 'idle' && p.s !== 'dash') {
       p.tm--;
       if (p.s === 'strike') this.meleeHits(p);
       if (p.tm <= 0 && p.alive) this.advance(p);
@@ -204,7 +253,72 @@ export class Game {
     this.move(p);
   }
 
+  // ---------------- abilities ----------------
+  useAbility(p) {
+    p.cd = CHARACTERS[p.ch].cd;
+    const cx = p.x + PW / 2, cy = p.y + PH / 2;
+    switch (p.ch) {
+      case 'knight':
+        p.s = 'dash'; p.tm = 16; p.hitSet = new Set(); p.hid = 0;
+        this.emit('ability', cx, cy);
+        break;
+      case 'ranger': {
+        const a = p.aimA !== null ? p.aimA : (p.f > 0 ? 0 : Math.PI);
+        const dx = Math.cos(a), dy = Math.sin(a);
+        let bx = p.x, by = p.y;
+        for (let d = 2; d <= 48; d += 2) {
+          const nx = mod(p.x + dx * d, W), ny = mod(p.y + dy * d, H);
+          if (!hitsSolid(nx, ny, PW, PH)) { bx = nx; by = ny; }
+        }
+        this.emit('blink', cx, cy);
+        p.x = bx; p.y = by; p.vy = Math.min(p.vy, 0) * 0.3; p.g = false;
+        this.emit('blink', p.x + PW / 2, p.y + PH / 2);
+        break;
+      }
+      case 'brute': p.rg = 240; this.emit('rage', cx, cy); break;
+      case 'monk':
+        this.emit('wave', cx, cy);
+        for (const q of this.players) {
+          if (q === p || !q.alive) continue;
+          const dx = wdelta(cx, q.x + PW / 2, W), dy = wdelta(cy, q.y + PH / 2, H);
+          if (dx * dx + dy * dy > 34 * 34) continue;
+          const dir = Math.sign(dx) || p.f;
+          if (this.blocks(q, cx, cy)) { this.shieldHit(q, 12, false); q.vx = dir * 2; continue; }
+          this.hurt(q, dir, this.dmgOf(p, 12), 3.4, p);
+          q.vy = -2.6;
+        }
+        break;
+      case 'rogue': p.hid = 180; this.emit('vanish', cx, cy); break;
+      case 'cleric': {
+        const heal = Math.min(35, MAX_HP - p.hp);
+        p.hp += heal;
+        if (p.sh > 0) p.sh = Math.min(MAX_SHIELD, p.sh + 25);
+        this.emit('heal', cx, p.y, heal);
+        break;
+      }
+    }
+  }
+
+  chargeHits(p) {
+    for (const q of this.players) {
+      if (q === p || !q.alive || p.hitSet.has(q.id)) continue;
+      if (!overlap(p.x - 1, p.y, PW + 2, PH, q.x, q.y, PW, PH)) continue;
+      p.hitSet.add(q.id);
+      if (this.blocks(q, p.x + PW / 2, p.y + PH / 2)) {
+        this.shieldHit(q, 15, false);
+        q.vx = p.f * 2.5;
+      } else {
+        this.hurt(q, p.f, this.dmgOf(p, 15), 3.6, p);
+      }
+      p.s = 'recover'; p.tm = 12; p.vx = -p.f * 1;
+      return;
+    }
+  }
+
+  dmgOf(p, base) { return Math.round(base * (p.rg > 0 ? 1.5 : 1)); }
+
   startAttack(p) {
+    p.hid = 0;
     const wd = WEAPONS[p.w];
     if (wd.ranged && p.n > 0) { p.act = 'shoot'; p.s = 'windup'; p.tm = wd.ranged.wind; }
     else { p.act = 'melee'; p.mel = wd.melee || WEAPONS.fists.melee; p.s = 'windup'; p.tm = p.mel.wind; }
@@ -213,6 +327,7 @@ export class Game {
   startThrow(p) {
     if (p.w === 'jav') return this.startAttack(p);
     if (!WEAPONS[p.w].thr) return;
+    p.hid = 0;
     p.s = 'twind'; p.tm = THROW_WINDUP;
   }
 
@@ -243,7 +358,7 @@ export class Game {
 
   fire(p) {
     const R = WEAPONS[p.w].ranged, [vx, vy] = this.aimVec(p, R.v);
-    this.spawnItem({ w: R.shot, n: 1, x: p.x + PW / 2 + p.f * 4, y: p.y + 5, vx, vy, m: 'fly', o: p.id, dmg: 1 });
+    this.spawnItem({ w: R.shot, n: 1, x: p.x + PW / 2 + p.f * 4, y: p.y + 5, vx, vy, m: 'fly', o: p.id, dmg: this.dmgOf(p, R.dmg) });
     p.n--;
     this.emit(p.w === 'bow' ? 'shoot' : 'throw', p.x + PW / 2, p.y + 5);
     if (p.w === 'jav' && p.n <= 0) { p.w = 'fists'; p.n = 0; }
@@ -253,7 +368,7 @@ export class Game {
     const T = WEAPONS[p.w].thr;
     if (!T) return;
     const [vx, vy] = this.aimVec(p, T.v);
-    this.spawnItem({ w: p.w, n: p.n, x: p.x + PW / 2 + p.f * 4, y: p.y + 4, vx, vy, m: 'fly', o: p.id, dmg: T.dmg });
+    this.spawnItem({ w: p.w, n: p.n, x: p.x + PW / 2 + p.f * 4, y: p.y + 4, vx, vy, m: 'fly', o: p.id, dmg: this.dmgOf(p, T.dmg) });
     p.w = 'fists'; p.n = 0;
     this.emit('throw', p.x + PW / 2, p.y + 4);
   }
@@ -264,6 +379,12 @@ export class Game {
     p.w = 'fists'; p.n = 0;
   }
 
+  dropShield(p) {
+    if (p.sh <= 0) return;
+    this.spawnItem({ w: 'shield', n: p.sh, x: p.x + PW / 2, y: p.y + 6, vx: (Math.random() - 0.5) * 1.5, vy: -2.2, m: 'drop', o: null });
+    p.sh = 0; p.blk = false;
+  }
+
   swap(p) {
     let best = null, bd = 1e9;
     for (const it of this.items) {
@@ -272,13 +393,16 @@ export class Game {
       if (d < bd) { bd = d; best = it; }
     }
     if (!best) return;
-    this.dropWeapon(p);
+    if (best.w === 'shield') this.dropShield(p); else this.dropWeapon(p);
     this.take(p, best);
   }
 
   take(p, it) {
-    p.w = it.w;
-    p.n = it.w === 'jav' ? Math.max(1, it.n || 1) : it.w === 'bow' ? (it.n || 0) : 0;
+    if (it.w === 'shield') p.sh = Math.max(1, it.n || 0);
+    else {
+      p.w = it.w;
+      p.n = it.w === 'jav' ? Math.max(1, it.n || 1) : it.w === 'bow' ? (it.n || 0) : 0;
+    }
     it.dead = true;
     this.emit('pick', it.x, it.y);
   }
@@ -291,6 +415,8 @@ export class Game {
         if (p.w === 'bow' && p.n < WEAPONS.bow.max) { p.n++; it.dead = true; this.emit('pick', it.x, it.y); }
       } else if (it.w === 'jav' && p.w === 'jav') {
         if (p.n < WEAPONS.jav.max) { p.n = Math.min(WEAPONS.jav.max, p.n + (it.n || 1)); it.dead = true; this.emit('pick', it.x, it.y); }
+      } else if (it.w === 'shield') {
+        if (p.sh <= 0) this.take(p, it);
       } else if (p.w === 'fists') {
         this.take(p, it);
       }
@@ -326,6 +452,31 @@ export class Game {
     if (landed && fallSpeed > 2.8 && p.alive) this.emit('land', p.x + PW / 2, p.y + PH);
   }
 
+  // Shields are directional: they cover an arc around the blocker's aim (or facing).
+  blocks(q, fx, fy) {
+    if (!q.blk || q.sh <= 0) return false;
+    const a = q.aimA !== null ? q.aimA : (q.f > 0 ? 0 : Math.PI);
+    const d = Math.atan2(wdelta(q.y + PH / 2 - 2, fy, H), wdelta(q.x + PW / 2, fx, W));
+    let diff = Math.abs(d - a) % (Math.PI * 2);
+    if (diff > Math.PI) diff = Math.PI * 2 - diff;
+    return diff < BLOCK_ARC;
+  }
+
+  // Damage soaked by a shield; returns true if it broke.
+  shieldHit(q, dmg, breaker) {
+    const d = breaker ? dmg * 2 : dmg;
+    q.sh -= d;
+    this.emit('sdmg', q.x + PW / 2 + q.f * 5, q.y + 2, Math.round(d));
+    if (q.sh <= 0) {
+      q.sh = 0; q.blk = false;
+      q.s = 'stagger'; q.tm = GUARD_BREAK;
+      this.emit('sbreak', q.x + PW / 2 + q.f * 5, q.y + 7);
+      return true;
+    }
+    this.emit('clang', q.x + PW / 2 + q.f * 5, q.y + 7);
+    return false;
+  }
+
   meleeHits(p) {
     const m = p.mel, cx = p.x + PW / 2;
     const hx = p.f > 0 ? cx + 1 : cx - 1 - m.reach, hy = p.y + 8 + m.dy - m.h / 2;
@@ -333,30 +484,33 @@ export class Game {
       if (q === p || !q.alive || p.hitSet.has(q.id)) continue;
       if (!overlap(hx, hy, m.reach, m.h, q.x, q.y, PW, PH)) continue;
       p.hitSet.add(q.id);
-      const towardAttacker = Math.sign(wdelta(q.x, p.x, W)) || -p.f;
-      if (q.blk && q.f === towardAttacker) {
-        this.emit('clang', q.x + PW / 2 + q.f * 5, q.y + 7);
+      if (this.blocks(q, cx, p.y + 7)) {
+        const broke = this.shieldHit(q, this.dmgOf(p, m.dmg), m.breaker);
         if (m.breaker) { // the axe smashes the guard aside instead of bouncing off it
-          q.s = 'stagger'; q.tm = GUARD_BREAK; q.blk = false; q.vx = p.f * 2;
+          if (!broke) { q.s = 'stagger'; q.tm = GUARD_BREAK; q.blk = false; }
+          q.vx = p.f * 2;
           continue;
         }
-        p.s = 'stagger'; p.tm = BLOCK_STAGGER; p.vx = -p.f * 1.6;
+        if (!broke) { p.s = 'stagger'; p.tm = BLOCK_STAGGER; p.vx = -p.f * 1.6; }
         q.vx += p.f * 1.2;
-        return; // staggered: the strike ends here
+        return; // the strike ends here
       }
-      this.hurt(q, p.f, m.dmg, m.kb);
+      this.hurt(q, p.f, this.dmgOf(p, m.dmg), m.kb * (p.rg > 0 ? 1.25 : 1), p);
     }
   }
 
-  hurt(q, dir, dmg = 1, kb = 2.2) {
+  hurt(q, dir, dmg, kb = 2.2) {
     if (q.inv > 0 || !q.alive) return;
-    q.hp -= dmg; q.inv = INVULN;
+    dmg = Math.min(dmg, q.hp);
+    q.hp -= dmg; q.inv = INVULN; q.hid = 0;
     q.vx = dir * kb; q.vy = -1.8; q.g = false;
+    if (q.s === 'dash') q.s = 'idle';
     this.emit('hit', q.x + PW / 2, q.y + 6);
+    this.emit('dmg', q.x + PW / 2, q.y - 2, dmg);
     if (q.hp <= 0) {
       q.hp = 0; q.alive = false; q.s = 'dead'; q.blk = false;
       this.emit('death', q.x + PW / 2, q.y + 6);
-      this.dropWeapon(q);
+      this.dropWeapon(q); this.dropShield(q);
     } else {
       q.s = 'stagger'; q.tm = HURT_STAGGER;
     }
@@ -370,13 +524,14 @@ export class Game {
         const dx = wdelta(a.x, b.x, W), dy = wdelta(b.y, a.y + PH, H);
         if (Math.abs(dx) < PW - 1 && dy >= -1 && dy <= 5) {
           a.vy = -3.2;
-          this.hurt(b, Math.sign(dx) || 1, 1, 1.5);
+          if (this.blocks(b, a.x + PW / 2, a.y + PH)) this.shieldHit(b, 8, false);
+          else this.hurt(b, Math.sign(dx) || 1, this.dmgOf(a, STOMP_DMG), 1.5);
         }
       }
     }
   }
 
-  // ---------------- items (weapons on the ground and in flight) ----------------
+  // ---------------- items (weapons and shields on the ground and in flight) ----------------
   spawnItem(o) {
     this.items.push({ i: ++this.iid, a: Math.atan2(o.vy, o.vx || 0.001), age: 0, dmg: 1, ...o });
     if (this.items.length > MAX_ITEMS) {
@@ -396,8 +551,16 @@ export class Game {
     }
     if (!spot) return;
     const w = SPAWN_TABLE[rnd(SPAWN_TABLE.length)];
-    this.spawnItem({ w, n: WEAPONS[w].start || 0, x: spot.x, y: spot.y, vx: 0, vy: 0, m: 'drop', o: null, a: 0 });
+    const n = w === 'shield' ? 80 : WEAPONS[w].start || 0;
+    this.spawnItem({ w, n, x: spot.x, y: spot.y, vx: 0, vy: 0, m: 'drop', o: null, a: 0 });
     this.emit('spawn', spot.x, spot.y);
+  }
+
+  // Lay an item flat on the floor whose top is at floorY, with its sprite resting on the surface.
+  rest(it, floorY) {
+    it.m = 'rest'; it.vx = 0; it.vy = 0;
+    it.a = it.w === 'bow' ? Math.PI / 2 : it.w === 'shield' ? 0 : Math.cos(it.a) >= 0 ? 0 : Math.PI;
+    it.y = floorY - bottomExtent(it.w, it.a);
   }
 
   stepItems() {
@@ -418,8 +581,7 @@ export class Game {
           it.x = ox; it.y = oy;
           if (it.vy > 0 && (solidPt(ox, oy + 1.5) || platPt(ox, oy + 1.5))) { // landed on a floor
             if (it.m === 'fly') this.emit('clatter', ox, oy);
-            it.m = 'rest'; it.vx = 0; it.vy = 0;
-            it.a = it.w === 'bow' ? Math.PI / 2 : Math.cos(it.a) >= 0 ? 0 : Math.PI;
+            this.rest(it, Math.floor((oy + 1.5) / TILE) * TILE);
             break;
           }
           if (solidPt(ox + Math.sign(it.vx) * 1.5, oy)) it.vx = -it.vx * 0.3; // wall
@@ -442,8 +604,8 @@ export class Game {
     for (const q of this.players) {
       if (!q.alive || (q.id === it.o && it.age < 15)) continue;
       if (Math.abs(wdelta(q.x + PW / 2, hx, W)) > PW / 2 + pad || Math.abs(wdelta(q.y + PH / 2, hy, H)) > PH / 2 + pad) continue;
-      if (q.blk && q.f === -Math.sign(it.vx)) {
-        this.emit('clang', hx, hy);
+      if (this.blocks(q, hx - it.vx * 4, hy - it.vy * 4)) {
+        this.shieldHit(q, it.dmg, it.w === 'axe');
         it.vx = -it.vx * 0.25; it.vy = -1.5;
       } else {
         this.hurt(q, Math.sign(it.vx) || 1, it.dmg, 2);
@@ -476,11 +638,11 @@ export class Game {
 
   snapshot() {
     return {
-      t: this.t, ph: this.phase, msg: this.msg,
+      t: this.t, m: this.map, ph: this.phase, msg: this.msg,
       p: this.players.map(p => ({
-        i: p.id, n: p.name, c: p.c, x: r1(p.x), y: r1(p.y), vx: r2(p.vx), vy: r2(p.vy), f: p.f,
-        hp: p.hp, s: p.s, w: p.w, am: p.n, sc: p.score, b: p.blk ? 1 : 0, inv: p.inv, g: p.g ? 1 : 0,
-        aim: p.aimA === null ? null : r2(p.aimA),
+        i: p.id, n: p.name, c: p.c, ch: p.ch, x: r1(p.x), y: r1(p.y), vx: r2(p.vx), vy: r2(p.vy), f: p.f,
+        hp: p.hp, sh: Math.ceil(p.sh), s: p.s, w: p.w, am: p.n, sc: p.score, b: p.blk ? 1 : 0, inv: p.inv, g: p.g ? 1 : 0,
+        aim: p.aimA === null ? null : r2(p.aimA), cd: p.cd, rg: p.rg > 0 ? 1 : 0, hid: p.hid > 0 ? 1 : 0,
       })),
       it: this.items.map(i => ({ i: i.i, w: i.w, x: r1(i.x), y: r1(i.y), a: r2(i.a) })),
       ev: this.events,

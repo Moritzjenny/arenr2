@@ -46,5 +46,12 @@ export const sfx = {
   clatter: () => { tone(900, 0.08, 'square', 0.025, -300); noise(0.06, 0.08, 2500); },
   spawn: () => { tone(660, 0.1, 'triangle', 0.04, 220); setTimeout(() => tone(990, 0.14, 'triangle', 0.035), 80); },
   pick: () => tone(520, 0.08, 'square', 0.03, 260),
+  shatter: () => { noise(0.3, 0.3, 900); tone(160, 0.3, 'sawtooth', 0.05, -100); },
+  heal: () => { tone(520, 0.12, 'triangle', 0.04, 200); setTimeout(() => tone(780, 0.2, 'triangle', 0.035, 200), 90); },
+  charge: () => { noise(0.25, 0.15, 1200); tone(140, 0.25, 'sawtooth', 0.04, 160); },
+  blink: () => { tone(900, 0.1, 'sine', 0.05, -600); tone(1400, 0.12, 'triangle', 0.03, 400); },
+  rage: () => { tone(90, 0.4, 'sawtooth', 0.06, 60); noise(0.3, 0.12, 400); },
+  wave: () => { tone(70, 0.35, 'square', 0.06, -30); noise(0.35, 0.25, 250); },
+  vanish: () => { noise(0.3, 0.12, 5000); tone(600, 0.25, 'sine', 0.03, -450); },
   round: () => { tone(392, 0.15, 'square', 0.04); setTimeout(() => tone(523, 0.3, 'square', 0.04), 150); },
 };
