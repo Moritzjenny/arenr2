@@ -5,6 +5,7 @@ import { W, H, mod, wdelta } from './level.js';
 import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { initAudio } from './sfx.js';
+import { iceServers } from './ice.js';
 
 const PREFIX = 'arenr-v1-';
 const STEP = 1000 / 60;
@@ -75,9 +76,10 @@ function fatal(msg) {
 }
 
 // ---------- host ----------
-function startHost(name, attempt = 0) {
+async function startHost(name, attempt = 0) {
+  const config = { iceServers: await iceServers() };
   roomCode = Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
-  peer = new Peer(PREFIX + roomCode);
+  peer = new Peer(PREFIX + roomCode, { config });
   peer.on('open', id => {
     myId = id; mode = 'host';
     game = new Game();
@@ -130,9 +132,9 @@ function startHostTicker() {
 }
 
 // ---------- client ----------
-function startJoin(code, name) {
+async function startJoin(code, name) {
   roomCode = code;
-  peer = new Peer();
+  peer = new Peer({ config: { iceServers: await iceServers() } });
   peer.on('open', id => {
     myId = id;
     const conn = peer.connect(PREFIX + code, { metadata: { name }, serialization: 'json' });
