@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#0e0b14">
+  <meta name="theme-color" content="#11100e">
   <title>Arenr</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,6 +14,7 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
+  <img id="menuBg" alt="">
   <div id="menu" class="panel">
     <h1>ARENR</h1>
     <p class="sub">Spears. Shields. Patience.</p>
@@ -31,10 +32,10 @@
     <p id="status"></p>
     <div class="keys" id="keysHelp">
       <div><b>A / D</b> move &nbsp; <b>W / Space</b> jump &nbsp; <b>S</b> drop down</div>
-      <div><b>Mouse</b> aim &nbsp; <b>Left click</b> attack</div>
+      <div><b>Mouse</b> aim &nbsp; <b>Left click</b> attack toward the cursor</div>
       <div><b>Right click</b> (hold) shield, facing the cursor</div>
-      <div><b>Q / Shift</b> ability &nbsp; <b>E</b> throw &nbsp; <b>F</b> pick up / swap</div>
-      <div class="dim">Shields are a second slot and break when they take too much damage. Heavy weapons hit harder. Hide in bushes!</div>
+      <div><b>Q / Shift</b> ability &nbsp; <b>E</b> throw &nbsp; <b>F</b> pick up / swap &nbsp; <b>Esc</b> menu</div>
+      <div class="dim">Every arena has its own weapons. Fire spreads through bushes and melts ice, frost freezes water, water puts out flames.</div>
       <div class="dim">Controller: left stick move, right stick aim, A jump, RT attack, LT shield, Y ability, RB throw, B swap</div>
     </div>
     <div class="keys" id="touchHelp" hidden>
@@ -45,20 +46,25 @@
   </div>
 
   <div id="game-wrap" hidden>
-    <div id="topbar">
-      <span id="room"></span>
-      <button id="copyBtn">Invite</button>
-      <span id="count"></span>
+    <canvas id="game"></canvas>
+    <div id="scorebar">
+      <button id="menuBtn" title="Menu (Esc)">&#9776;</button>
+      <div id="scores"></div>
+      <button id="room" title="Copy invite link"></button>
     </div>
-    <div id="mid">
-      <div id="left" class="side"></div>
-      <div id="stage">
-        <canvas id="game"></canvas>
-        <div id="banner"></div>
+    <div id="banner"></div>
+    <div id="pause" class="panel" hidden>
+      <h2>Menu</h2>
+      <button id="resumeBtn">Resume</button>
+      <button id="copyBtn" class="secondary">Copy invite link</button>
+      <button id="quitBtn" class="danger">Quit to main menu</button>
+      <div class="keys" id="pauseKeys">
+        <div><b>A / D</b> move &nbsp; <b>W</b> jump &nbsp; <b>S</b> drop</div>
+        <div><b>LMB</b> attack &nbsp; <b>RMB</b> shield &nbsp; <b>Q</b> ability</div>
+        <div><b>E</b> throw &nbsp; <b>F</b> swap &nbsp; <b>Esc</b> close</div>
       </div>
-      <div id="right" class="side"></div>
+      <p class="dim">The fight goes on while this menu is open.</p>
     </div>
-    <div id="controls">A/D move · W jump · S drop · Mouse aim · LMB attack · RMB shield · Q ability · E throw · F swap</div>
   </div>
 
   <script type="module" src="js/main.js"></script>

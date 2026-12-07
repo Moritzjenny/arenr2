@@ -53,5 +53,10 @@ export const sfx = {
   rage: () => { tone(90, 0.4, 'sawtooth', 0.06, 60); noise(0.3, 0.12, 400); },
   wave: () => { tone(70, 0.35, 'square', 0.06, -30); noise(0.35, 0.25, 250); },
   vanish: () => { noise(0.3, 0.12, 5000); tone(600, 0.25, 'sine', 0.03, -450); },
+  boom: () => { noise(0.5, 0.35, 220); tone(70, 0.45, 'sawtooth', 0.07, -40); },
+  thud: () => { tone(60, 0.2, 'square', 0.06, -20); noise(0.15, 0.2, 300); },
+  freeze: () => { tone(1800, 0.25, 'triangle', 0.03, 900); noise(0.3, 0.12, 6000); },
+  sizzle: () => noise(0.35, 0.08, 5200),
+  splash: () => { noise(0.25, 0.14, 1400); tone(240, 0.12, 'sine', 0.03, -120); },
   round: () => { tone(392, 0.15, 'square', 0.04); setTimeout(() => tone(523, 0.3, 'square', 0.04), 150); },
 };

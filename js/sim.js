@@ -1,56 +1,80 @@
 // Authoritative game simulation. Runs on the host; clients run it only for their own player (prediction).
-import { TILE, W, H, SPAWNS, ITEM_SPOTS, isSolid, isPlat, mod, wdelta, setMap, mapIndex } from './level.js';
+import { TILE, W, H, COLS, ROWS, SPAWNS, ITEM_SPOTS, MAPS, isSolid, isPlat, isBush, isWater, isIce, baseTile, setTile,
+  resetTiles, changes, cellKey, mod, wdelta, setMap, mapIndex } from './level.js';
 
 export const B = { left: 1, right: 2, up: 4, down: 8, jump: 16, attack: 32, throw: 64, block: 128, interact: 256, ability: 512 };
 export const NCOUNT = 5; // press counters: jump, attack, throw, interact, ability
 export const PW = 6, PH = 14;
 export const MAX_PLAYERS = 8;
 export const MAX_HP = 100, MAX_SHIELD = 100, START_SHIELD = 50;
-export const COLORS = ['#d84a3a', '#3f6fe0', '#46b04a', '#e8c23a', '#a455d6', '#ee8a2e', '#3cc4c4', '#e46fb0'];
-export const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Gold', 'Purple', 'Orange', 'Teal', 'Pink'];
+export const COLORS = ['#d84a3a', '#3f6fe0', '#46b04a', '#e8c23a', '#e9e4d8', '#ee8a2e', '#3cc4c4', '#e46fb0'];
+export const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Gold', 'White', 'Orange', 'Teal', 'Pink'];
 
-// Characters: same body, different headgear and one ability each (cd in ticks, 60 per second).
+// Characters: each has its own look and one ability (cd in ticks, 60 per second).
 export const CHARACTERS = {
-  knight: { name: 'Knight', ability: 'Charge', desc: 'Dash forward and ram the first enemy in your way.', cd: 360 },
+  knight: { name: 'Knight', ability: 'Charge', desc: 'Dash forward behind your shield and ram the first enemy.', cd: 360 },
   ranger: { name: 'Ranger', ability: 'Blink', desc: 'Teleport a short distance toward your aim.', cd: 300 },
-  brute: { name: 'Brute', ability: 'Rage', desc: 'For 4 seconds, deal 50% more damage.', cd: 720 },
+  brute: { name: 'Brute', ability: 'Rage', desc: 'For 4 seconds, deal 50% more damage and knock harder.', cd: 720 },
   monk: { name: 'Monk', ability: 'Shockwave', desc: 'Blast nearby enemies away from you.', cd: 480 },
   rogue: { name: 'Rogue', ability: 'Vanish', desc: 'Turn invisible for 3 seconds. Attacking reveals you.', cd: 600 },
-  cleric: { name: 'Cleric', ability: 'Mend', desc: 'Heal 35 HP and repair your shield.', cd: 840 },
+  cleric: { name: 'Cleric', ability: 'Mend', desc: 'Heal 35 HP, repair your shield and shake off fire and frost.', cd: 840 },
 };
 export const CHAR_IDS = Object.keys(CHARACTERS);
 
 // Movement: responsive, but fights stay deliberate through weapon windups.
-const GRAV = 0.22, MAXFALL = 4.2, RUN = 1.35, ACC_G = 0.35, ACC_A = 0.2, JUMP_V = -4.3;
+const GRAV = 0.22, MAXFALL = 4.2, RUN = 1.35, ACC_G = 0.35, ACC_A = 0.2, ACC_ICE = 0.045, JUMP_V = -4.3;
 const WALL_SLIDE = 1.2, WALLJUMP_VX = 1.9, WALLJUMP_VY = -3.9;
+const SWIM_GRAV = 0.07, SWIM_FALL = 1.2, SWIM_UP = -2.3, SWIM_LEAP = -4;
 const INVULN = 18, BLOCK_STAGGER = 32, GUARD_BREAK = 36, HURT_STAGGER = 14;
 const THROW_WINDUP = 10, THROW_RECOVER = 10;
 const BLOCK_ARC = 1.25; // radians either side of the aim that the shield covers
 const STOMP_DMG = 15;
+const BURN_TICKS = 120, BURN_EVERY = 20, BURN_DMG = 3;
+const FREEZE_TICKS = 75, ICE_MELT = 45, FROZEN_TTL = 600;
 
-// melee: wind/act/rec = windup, active and recovery ticks; reach/h/dy = hitbox; kb = knockback.
-// Heavy weapons hit harder; light, fast ones less.
+// melee: wind/act/rec = windup, active and recovery ticks; reach/h = hitbox length/thickness along the aim.
+// style: 'thrust' stabs along the aim, 'swing' sweeps through it. Heavy weapons hit harder and slow you.
+// ranged: attack throws or shoots one from the stack. thr: what happens when you throw the weapon itself.
 export const WEAPONS = {
-  fists: { melee: { wind: 6, act: 5, rec: 10, reach: 8, h: 6, dy: 0, dmg: 8, kb: 1.4, lunge: 0.6 } },
-  sword: { melee: { wind: 7, act: 6, rec: 11, reach: 12, h: 10, dy: -1, dmg: 20, kb: 2.0, lunge: 1.0 }, thr: { v: 4.6, dmg: 26 } },
-  spear: { melee: { wind: 11, act: 8, rec: 13, reach: 18, h: 5, dy: 1, dmg: 24, kb: 2.3, lunge: 1.6 }, thr: { v: 5.6, dmg: 30 } },
-  axe: { melee: { wind: 17, act: 7, rec: 18, reach: 13, h: 16, dy: -3, dmg: 36, kb: 3.0, lunge: 0.8, breaker: true }, thr: { v: 4.2, dmg: 40 } },
-  bow: { ranged: { wind: 14, rec: 8, shot: 'arrow', v: 5.6, dmg: 12 }, max: 6, start: 4, thr: { v: 4.2, dmg: 8 } },
-  jav: { ranged: { wind: 12, rec: 10, shot: 'jav', v: 4.8, dmg: 22 }, max: 4, start: 3 },
+  fists: { name: 'Fists', melee: { wind: 6, act: 5, rec: 10, reach: 9, h: 6, dmg: 8, kb: 1.4, lunge: 0.6, style: 'thrust' } },
+  xiphos: { name: 'Xiphos', melee: { wind: 6, act: 6, rec: 10, reach: 13, h: 10, dmg: 19, kb: 2.0, lunge: 1.0, style: 'swing' }, thr: { v: 4.6, dmg: 24 } },
+  gladius: { name: 'Gladius', melee: { wind: 5, act: 5, rec: 9, reach: 12, h: 7, dmg: 18, kb: 1.8, lunge: 1.4, style: 'thrust' }, thr: { v: 4.6, dmg: 24 } },
+  dory: { name: 'Spear', melee: { wind: 11, act: 8, rec: 13, reach: 20, h: 5, dmg: 24, kb: 2.3, lunge: 1.6, style: 'thrust' }, thr: { v: 5.6, dmg: 30 } },
+  trident: { name: 'Trident', melee: { wind: 10, act: 8, rec: 13, reach: 17, h: 10, dmg: 22, kb: 2.4, lunge: 1.4, style: 'thrust' }, thr: { v: 5.2, dmg: 28 } },
+  daneaxe: { name: 'Dane axe', melee: { wind: 17, act: 7, rec: 18, reach: 15, h: 13, dmg: 36, kb: 3.0, lunge: 0.8, style: 'swing', breaker: true }, thr: { v: 4.0, dmg: 38 } },
+  handaxe: { name: 'Hand axe', melee: { wind: 9, act: 6, rec: 12, reach: 11, h: 10, dmg: 22, kb: 2.2, lunge: 0.8, style: 'swing' }, thr: { v: 5.0, dmg: 32 } },
+  hammer: { name: 'Hammer', melee: { wind: 20, act: 7, rec: 20, reach: 13, h: 14, dmg: 30, kb: 4.2, lunge: 0.6, style: 'swing', breaker: true, stun: 34 }, thr: { v: 3.8, dmg: 34 }, heavy: true },
+  torch: { name: 'Torch', melee: { wind: 6, act: 6, rec: 10, reach: 12, h: 8, dmg: 12, kb: 1.6, lunge: 0.8, style: 'swing', fire: true }, thr: { v: 4.4, dmg: 10 } },
+  bow: { name: 'Bow', ranged: { wind: 14, rec: 8, shot: 'arrow', v: 5.6, dmg: 12 }, max: 6, start: 4, thr: { v: 4.2, dmg: 8 } },
+  jav: { name: 'Javelins', ranged: { wind: 12, rec: 10, shot: 'jav', v: 4.8, dmg: 22 }, max: 4, start: 3, stack: true },
+  pilum: { name: 'Pila', ranged: { wind: 14, rec: 12, shot: 'pilum', v: 4.6, dmg: 26 }, max: 3, start: 2, stack: true },
+  stone: { name: 'Sling stones', ranged: { wind: 7, rec: 6, shot: 'stone', v: 5.2, dmg: 10 }, max: 6, start: 4, stack: true },
+  firepot: { name: 'Greek fire', ranged: { wind: 12, rec: 10, shot: 'firepot', v: 4.4, dmg: 12 }, max: 3, start: 2, stack: true },
+  frost: { name: 'Frost flask', ranged: { wind: 12, rec: 10, shot: 'frost', v: 4.4, dmg: 8 }, max: 3, start: 2, stack: true },
+  boulder: { name: 'Boulder', ranged: { wind: 20, rec: 14, shot: 'boulder', v: 3.8, dmg: 45 }, max: 1, start: 1, stack: true, heavy: true },
 };
 // Flying / lying item shapes. Pointy items stick into walls; the rest tumble and clatter.
-// art = [width, height, centreX, centreY] of the sprite, used to rest items on top of floors.
+// art = [width, height, centreX, centreY] of the sprite (must match render.js), used to rest items on floors.
 export const ITEMS = {
-  spear: { half: 10, pointy: true, grav: 0.03, art: [20, 3, 10, 1] },
+  dory: { half: 11, pointy: true, grav: 0.03, art: [22, 3, 11, 1] },
+  trident: { half: 9, pointy: true, grav: 0.035, art: [18, 5, 9, 2] },
   jav: { half: 7, pointy: true, grav: 0.05, art: [14, 3, 7, 1] },
+  pilum: { half: 8, pointy: true, grav: 0.05, art: [16, 3, 8, 1], breaker: true },
   arrow: { half: 4, pointy: true, grav: 0.025, art: [9, 3, 4, 1] },
-  sword: { half: 6, grav: 0.09, art: [12, 3, 6, 1] },
-  axe: { half: 6, grav: 0.1, art: [13, 7, 6, 3] },
+  xiphos: { half: 5, grav: 0.09, art: [11, 3, 5, 1] },
+  gladius: { half: 5, grav: 0.09, art: [10, 3, 5, 1] },
+  daneaxe: { half: 8, grav: 0.1, art: [17, 7, 8, 3], breaker: true },
+  handaxe: { half: 5, grav: 0.1, art: [10, 6, 5, 2] },
+  hammer: { half: 6, grav: 0.14, art: [12, 7, 6, 3], breaker: true },
+  torch: { half: 5, grav: 0.1, art: [11, 3, 5, 1], fire: true },
   bow: { half: 6, grav: 0.09, art: [5, 13, 2, 6] },
-  shield: { half: 4, grav: 0.1, art: [5, 7, 2, 3] },
+  shield: { half: 4, grav: 0.1, art: [7, 9, 3, 4] },
+  stone: { half: 2, grav: 0.16, art: [4, 3, 2, 1], round: true },
+  firepot: { half: 3, grav: 0.14, art: [5, 6, 2, 3], round: true, explode: true },
+  frost: { half: 3, grav: 0.14, art: [5, 6, 2, 3], round: true, frost: true },
+  boulder: { half: 5, grav: 0.2, art: [10, 10, 5, 5], round: true, roll: true, breaker: true },
 };
-const SPAWN_TABLE = ['sword', 'sword', 'sword', 'spear', 'spear', 'spear', 'axe', 'axe', 'bow', 'bow', 'jav', 'jav', 'shield', 'shield'];
-const MAX_ITEMS = 40;
+const MAX_ITEMS = 48;
 
 const r1 = v => Math.round(v * 10) / 10;
 const r2 = v => Math.round(v * 100) / 100;
@@ -68,8 +92,11 @@ function rowHas(x, cy, fn) {
   for (let cx = a; cx <= b; cx++) if (fn(cx, cy)) return true;
   return false;
 }
-const solidPt = (x, y) => isSolid(Math.floor(x / TILE), Math.floor(y / TILE));
-const platPt = (x, y) => isPlat(Math.floor(x / TILE), Math.floor(y / TILE)) && mod(y, TILE) < 2.5;
+const cellOf = v => Math.floor(v / TILE);
+const solidPt = (x, y) => isSolid(cellOf(x), cellOf(y));
+const platPt = (x, y) => isPlat(cellOf(x), cellOf(y)) && mod(y, TILE) < 2.5;
+const floorPt = (x, y) => solidPt(x, y) || platPt(x, y);
+const waterPt = (x, y) => isWater(cellOf(x), cellOf(y));
 function overlap(ax, ay, aw, ah, bx, by, bw, bh) {
   const dx = wdelta(ax + aw / 2, bx + bw / 2, W), dy = wdelta(ay + ah / 2, by + bh / 2, H);
   return Math.abs(dx) < (aw + bw) / 2 && Math.abs(dy) < (ah + bh) / 2;
@@ -86,6 +113,11 @@ function bottomExtent(w, a) {
   for (const x of [-cx, aw - cx]) for (const y of [-cy, ah - cy]) m = Math.max(m, x * s + y * c);
   return m;
 }
+// Unit vector toward the aim, but always on the side the player faces.
+export function aimDir(f, aimA) {
+  const a = aimA !== null && aimA !== undefined ? aimA : (f > 0 ? 0 : Math.PI);
+  return [f * Math.abs(Math.cos(a)), Math.sin(a)];
+}
 
 export class Game {
   constructor(map = 0) {
@@ -94,6 +126,9 @@ export class Game {
     this.players = [];
     this.items = [];
     this.events = [];
+    this.flames = new Map(); // burning cells: key -> ticks left
+    this.melting = new Map(); // ice cells next to fire: key -> heat
+    this.frozen = new Map();  // water frozen by frost flasks: key -> ticks until it thaws
     this.inputs = new Map();
     this.evId = 0; this.iid = 0; this.t = 0;
     this.phase = 'play'; this.timer = 0; this.msg = '';
@@ -127,9 +162,9 @@ export class Game {
   resetPlayer(p, sp) {
     Object.assign(p, {
       x: sp.x, y: sp.y, vx: 0, vy: 0, f: sp.x < W / 2 ? 1 : -1, hp: MAX_HP, sh: START_SHIELD, w: 'fists', n: 0,
-      s: 'idle', tm: 0, alive: true, inv: 60, g: false, onPlat: false, blk: false,
+      s: 'idle', tm: 0, alive: true, inv: 60, g: false, onPlat: false, onIce: false, wet: false, blk: false,
       coyote: 0, jbuf: 0, drop: 0, lock: 0, hitSet: null, aimA: null, act: null, mel: null,
-      cd: 0, rg: 0, hid: 0,
+      cd: 0, rg: 0, hid: 0, burn: 0, frz: 0,
     });
   }
 
@@ -137,7 +172,9 @@ export class Game {
     const spawns = shuffle(SPAWNS.slice());
     this.players.forEach((p, i) => this.resetPlayer(p, spawns[i % spawns.length]));
     this.items = [];
-    for (let i = 0; i < this.players.length + 1; i++) this.spawnRandom();
+    this.flames.clear(); this.melting.clear(); this.frozen.clear();
+    resetTiles();
+    for (let i = 0; i < this.players.length + 3; i++) this.spawnRandom();
     this.spawnT = 300;
     this.phase = 'play'; this.msg = '';
   }
@@ -152,11 +189,13 @@ export class Game {
     }
     this.stomps();
     this.stepItems();
+    this.stepFire();
+    this.stepIce();
     for (const p of this.players) this.autoPickup(p);
     if (--this.spawnT <= 0) {
-      this.spawnT = 300 + rnd(240);
+      this.spawnT = 240 + rnd(200);
       const lying = this.items.filter(i => i.w !== 'arrow' && i.m !== 'fly').length;
-      if (lying < this.players.length + 2) this.spawnRandom();
+      if (lying < this.players.length + 4) this.spawnRandom();
     }
     this.stepRound();
     this.events = this.events.filter(e => e.t > this.t - 30);
@@ -177,9 +216,16 @@ export class Game {
     if (p.cd > 0) p.cd--;
     if (p.rg > 0) p.rg--;
     if (p.hid > 0) p.hid--;
+    if (p.frz > 0) p.frz--;
+    const wasWet = p.wet;
+    p.wet = waterPt(p.x + PW / 2, p.y + PH * 0.55);
+    if (p.wet && !wasWet && p.vy > 1) this.emit('splash', p.x + PW / 2, Math.floor((p.y + PH * 0.55) / TILE) * TILE);
+    if (p.wet && p.burn > 0) { p.burn = 0; this.emit('fizzle', p.x + PW / 2, p.y + 4); }
+    const grav = p.wet ? SWIM_GRAV : GRAV, maxFall = p.wet ? SWIM_FALL : MAXFALL;
+
     if (!p.alive) { // corpse just slides and falls
-      p.vy = Math.min(p.vy + GRAV, MAXFALL);
-      p.vx *= p.g ? 0.8 : 0.98;
+      p.vy = Math.min(p.vy + grav, maxFall);
+      p.vx *= p.g ? (p.onIce ? 0.97 : 0.8) : 0.98;
       this.move(p);
       return;
     }
@@ -190,6 +236,7 @@ export class Game {
     if (p.lock > 0) p.lock--;
 
     const free = p.s === 'idle';
+    const heavy = !!WEAPONS[p.w].heavy;
     p.blk = free && !!(h & B.block) && p.sh > 0;
     const dir = (h & B.right ? 1 : 0) - (h & B.left ? 1 : 0);
     p.aimA = aim;
@@ -207,14 +254,14 @@ export class Game {
       return;
     }
 
-    const wallR = !p.g && hitsSolid(p.x + 1, p.y, PW, PH);
-    const wallL = !p.g && hitsSolid(p.x - 1, p.y, PW, PH);
+    const wallR = !p.g && !p.wet && hitsSolid(p.x + 1, p.y, PW, PH);
+    const wallL = !p.g && !p.wet && hitsSolid(p.x - 1, p.y, PW, PH);
 
     if (p.s === 'stagger') {
-      p.vx *= p.g ? 0.85 : 0.97;
+      p.vx *= p.g ? (p.onIce ? 0.985 : 0.85) : p.wet ? 0.9 : 0.97;
     } else if (!p.lock) {
-      const mul = p.blk ? 0.45 : free ? 1 : 0.3;
-      const target = dir * RUN * mul, a = p.g ? ACC_G : ACC_A;
+      const mul = (p.blk ? 0.45 : free ? 1 : 0.3) * (heavy ? 0.65 : 1) * (p.wet ? 0.6 : 1);
+      const target = dir * RUN * mul, a = p.g ? (p.onIce ? ACC_ICE : ACC_G) : ACC_A;
       if (p.vx < target) p.vx = Math.min(target, p.vx + a);
       else if (p.vx > target) p.vx = Math.max(target, p.vx - a);
     }
@@ -223,18 +270,24 @@ export class Game {
       p.drop = 14; p.y += 1; p.g = false; p.coyote = 0;
     }
     if (p.jbuf > 0 && free) {
-      if (p.coyote > 0) {
-        p.vy = JUMP_V; p.jbuf = 0; p.coyote = 0; p.g = false;
+      if (p.wet) { // swim strokes; a stroke at the surface leaps out
+        const surface = !waterPt(p.x + PW / 2, p.y - 2);
+        p.vy = surface ? SWIM_LEAP * (heavy ? 0.85 : 1) : SWIM_UP;
+        p.jbuf = 0;
+        this.emit(surface ? 'splash' : 'swim', p.x + PW / 2, surface ? Math.floor((p.y + PH * 0.55) / TILE) * TILE : p.y + 4);
+      } else if (p.coyote > 0) {
+        p.vy = JUMP_V * (heavy ? 0.82 : 1); p.jbuf = 0; p.coyote = 0; p.g = false;
         this.emit('jump', p.x + PW / 2, p.y + PH);
-      } else if (wallL || wallR) {
+      } else if ((wallL || wallR) && !heavy) {
         const away = wallR ? -1 : 1;
         p.vy = WALLJUMP_VY; p.vx = away * WALLJUMP_VX; p.lock = 9; p.jbuf = 0;
         if (aim === null) p.f = away;
         this.emit('jump', p.x + PW / 2 - away * 3, p.y + 8);
       }
     }
-    if (p.vy < 0 && !(h & B.jump)) p.vy += GRAV * 0.8; // short hop when jump released early
-    p.vy = Math.min(p.vy + GRAV, MAXFALL);
+    if (p.vy < 0 && !(h & B.jump) && !p.wet) p.vy += GRAV * 0.8; // short hop when jump released early
+    p.vy = Math.min(p.vy + grav, maxFall);
+    if (p.wet && p.vy < -3.2 && waterPt(p.x + PW / 2, p.y - 2)) p.vy = -3.2;
     if (((wallR && dir > 0) || (wallL && dir < 0)) && p.vy > WALL_SLIDE) p.vy = WALL_SLIDE;
 
     if (free && !p.blk) {
@@ -260,19 +313,19 @@ export class Game {
     switch (p.ch) {
       case 'knight':
         p.s = 'dash'; p.tm = 16; p.hitSet = new Set(); p.hid = 0;
-        this.emit('ability', cx, cy);
+        this.emit('ability', cx, cy, p.f);
         break;
       case 'ranger': {
         const a = p.aimA !== null ? p.aimA : (p.f > 0 ? 0 : Math.PI);
         const dx = Math.cos(a), dy = Math.sin(a);
         let bx = p.x, by = p.y;
-        for (let d = 2; d <= 48; d += 2) {
+        for (let d = 2; d <= 52; d += 2) {
           const nx = mod(p.x + dx * d, W), ny = mod(p.y + dy * d, H);
           if (!hitsSolid(nx, ny, PW, PH)) { bx = nx; by = ny; }
         }
-        this.emit('blink', cx, cy);
+        this.emit('blinkout', cx, cy, p.c);
         p.x = bx; p.y = by; p.vy = Math.min(p.vy, 0) * 0.3; p.g = false;
-        this.emit('blink', p.x + PW / 2, p.y + PH / 2);
+        this.emit('blinkin', p.x + PW / 2, p.y + PH / 2, p.c);
         break;
       }
       case 'brute': p.rg = 240; this.emit('rage', cx, cy); break;
@@ -281,17 +334,17 @@ export class Game {
         for (const q of this.players) {
           if (q === p || !q.alive) continue;
           const dx = wdelta(cx, q.x + PW / 2, W), dy = wdelta(cy, q.y + PH / 2, H);
-          if (dx * dx + dy * dy > 34 * 34) continue;
+          if (dx * dx + dy * dy > 38 * 38) continue;
           const dir = Math.sign(dx) || p.f;
           if (this.blocks(q, cx, cy)) { this.shieldHit(q, 12, false); q.vx = dir * 2; continue; }
-          this.hurt(q, dir, this.dmgOf(p, 12), 3.4, p);
+          this.hurt(q, dir, this.dmgOf(p, 12), 3.4);
           q.vy = -2.6;
         }
         break;
       case 'rogue': p.hid = 180; this.emit('vanish', cx, cy); break;
       case 'cleric': {
         const heal = Math.min(35, MAX_HP - p.hp);
-        p.hp += heal;
+        p.hp += heal; p.burn = 0; p.frz = 0;
         if (p.sh > 0) p.sh = Math.min(MAX_SHIELD, p.sh + 25);
         this.emit('heal', cx, p.y, heal);
         break;
@@ -308,7 +361,7 @@ export class Game {
         this.shieldHit(q, 15, false);
         q.vx = p.f * 2.5;
       } else {
-        this.hurt(q, p.f, this.dmgOf(p, 15), 3.6, p);
+        this.hurt(q, p.f, this.dmgOf(p, 15), 3.6);
       }
       p.s = 'recover'; p.tm = 12; p.vx = -p.f * 1;
       return;
@@ -325,8 +378,9 @@ export class Game {
   }
 
   startThrow(p) {
-    if (p.w === 'jav') return this.startAttack(p);
-    if (!WEAPONS[p.w].thr) return;
+    const wd = WEAPONS[p.w];
+    if (wd.stack) return this.startAttack(p);
+    if (!wd.thr) return;
     p.hid = 0;
     p.s = 'twind'; p.tm = THROW_WINDUP;
   }
@@ -335,12 +389,15 @@ export class Game {
     switch (p.s) {
       case 'windup':
         if (p.act === 'shoot') {
+          if (!WEAPONS[p.w].ranged || p.n <= 0) { p.s = 'idle'; break; }
           const rec = WEAPONS[p.w].ranged.rec;
-          this.fire(p);
+          this.shoot(p);
           p.s = 'recover'; p.tm = rec;
         } else {
           p.s = 'strike'; p.tm = p.mel.act; p.hitSet = new Set();
-          if (p.g) p.vx += p.f * p.mel.lunge;
+          const [dx, dy] = aimDir(p.f, p.aimA);
+          if (p.g) p.vx += dx * p.mel.lunge;
+          else if (dy < -0.5 && p.vy > -1.5) p.vy = Math.min(p.vy, -1.5); // a little lift on air uppercuts
           this.emit('swing', p.x + PW / 2, p.y + 8);
         }
         break;
@@ -350,18 +407,20 @@ export class Game {
     }
   }
 
-  // Direction toward the aim, but always on the side the player faces.
+  // Velocity toward the aim, but always on the side the player faces.
   aimVec(p, speed) {
     const a = p.aimA !== null ? p.aimA : (p.f > 0 ? -0.1 : Math.PI + 0.1);
     return [p.f * Math.abs(Math.cos(a)) * speed, Math.sin(a) * speed];
   }
 
-  fire(p) {
+  shoot(p) {
     const R = WEAPONS[p.w].ranged, [vx, vy] = this.aimVec(p, R.v);
-    this.spawnItem({ w: R.shot, n: 1, x: p.x + PW / 2 + p.f * 4, y: p.y + 5, vx, vy, m: 'fly', o: p.id, dmg: this.dmgOf(p, R.dmg) });
+    const it = { w: R.shot, n: 1, x: p.x + PW / 2 + p.f * 4, y: p.y + (R.shot === 'boulder' ? 0 : 5), vx, vy, m: 'fly', o: p.id, dmg: this.dmgOf(p, R.dmg) };
+    if (R.shot === 'boulder') it.vy -= 1;
+    this.spawnItem(it);
     p.n--;
     this.emit(p.w === 'bow' ? 'shoot' : 'throw', p.x + PW / 2, p.y + 5);
-    if (p.w === 'jav' && p.n <= 0) { p.w = 'fists'; p.n = 0; }
+    if (WEAPONS[p.w].stack && p.n <= 0) { p.w = 'fists'; p.n = 0; }
   }
 
   throwWeapon(p) {
@@ -401,7 +460,7 @@ export class Game {
     if (it.w === 'shield') p.sh = Math.max(1, it.n || 0);
     else {
       p.w = it.w;
-      p.n = it.w === 'jav' ? Math.max(1, it.n || 1) : it.w === 'bow' ? (it.n || 0) : 0;
+      p.n = WEAPONS[it.w].stack ? Math.max(1, it.n || 1) : it.w === 'bow' ? (it.n || 0) : 0;
     }
     it.dead = true;
     this.emit('pick', it.x, it.y);
@@ -411,10 +470,11 @@ export class Game {
     if (!p.alive || p.s === 'wait') return;
     for (const it of this.items) {
       if (it.dead || it.m !== 'rest' || !near(p, it)) continue;
+      const wd = WEAPONS[it.w];
       if (it.w === 'arrow') {
         if (p.w === 'bow' && p.n < WEAPONS.bow.max) { p.n++; it.dead = true; this.emit('pick', it.x, it.y); }
-      } else if (it.w === 'jav' && p.w === 'jav') {
-        if (p.n < WEAPONS.jav.max) { p.n = Math.min(WEAPONS.jav.max, p.n + (it.n || 1)); it.dead = true; this.emit('pick', it.x, it.y); }
+      } else if (wd && wd.stack && p.w === it.w) {
+        if (p.n < wd.max) { p.n = Math.min(wd.max, p.n + (it.n || 1)); it.dead = true; this.emit('pick', it.x, it.y); }
       } else if (it.w === 'shield') {
         if (p.sh <= 0) this.take(p, it);
       } else if (p.w === 'fists') {
@@ -449,6 +509,7 @@ export class Game {
     const b = p.y + PH, cy = Math.round(b / TILE), exact = Math.abs(b - cy * TILE) < 0.02;
     p.onPlat = exact && !p.drop && rowHas(p.x, cy, isPlat);
     p.g = exact && (rowHas(p.x, cy, isSolid) || p.onPlat);
+    p.onIce = p.g && rowHas(p.x, cy, isIce) && !rowHas(p.x, cy, (x, y) => isSolid(x, y) && !isIce(x, y));
     if (landed && fallSpeed > 2.8 && p.alive) this.emit('land', p.x + PW / 2, p.y + PH);
   }
 
@@ -466,54 +527,76 @@ export class Game {
   shieldHit(q, dmg, breaker) {
     const d = breaker ? dmg * 2 : dmg;
     q.sh -= d;
-    this.emit('sdmg', q.x + PW / 2 + q.f * 5, q.y + 2, Math.round(d));
+    const [ax, ay] = aimDir(q.f, q.aimA);
+    const sx = q.x + PW / 2 + ax * 6, sy = q.y + 6 + ay * 6;
+    this.emit('sdmg', sx, sy - 6, Math.round(d));
     if (q.sh <= 0) {
       q.sh = 0; q.blk = false;
       q.s = 'stagger'; q.tm = GUARD_BREAK;
-      this.emit('sbreak', q.x + PW / 2 + q.f * 5, q.y + 7);
+      this.emit('sbreak', sx, sy);
       return true;
     }
-    this.emit('clang', q.x + PW / 2 + q.f * 5, q.y + 7);
+    this.emit('clang', sx, sy);
     return false;
   }
 
+  // Melee follows the aim: the hitbox is a thick line from the chest toward where you aim.
   meleeHits(p) {
-    const m = p.mel, cx = p.x + PW / 2;
-    const hx = p.f > 0 ? cx + 1 : cx - 1 - m.reach, hy = p.y + 8 + m.dy - m.h / 2;
+    const m = p.mel, [dx, dy] = aimDir(p.f, p.aimA);
+    const sx = p.x + PW / 2 + dx * 2, sy = p.y + 7 + dy * 2;
     for (const q of this.players) {
       if (q === p || !q.alive || p.hitSet.has(q.id)) continue;
-      if (!overlap(hx, hy, m.reach, m.h, q.x, q.y, PW, PH)) continue;
+      const tx = wdelta(sx, q.x + PW / 2, W), ty = wdelta(sy, q.y + PH / 2, H);
+      const t = Math.max(0, Math.min(m.reach, tx * dx + ty * dy));
+      const ex = tx - dx * t, ey = ty - dy * t;
+      // distance from the target's box to the attack line
+      if (Math.max(0, Math.abs(ex) - PW / 2) ** 2 + Math.max(0, Math.abs(ey) - PH / 2) ** 2 > (m.h / 2) ** 2) continue;
       p.hitSet.add(q.id);
-      if (this.blocks(q, cx, p.y + 7)) {
+      if (this.blocks(q, p.x + PW / 2, p.y + 7)) {
         const broke = this.shieldHit(q, this.dmgOf(p, m.dmg), m.breaker);
-        if (m.breaker) { // the axe smashes the guard aside instead of bouncing off it
+        if (m.breaker) { // axes and hammers smash the guard aside instead of bouncing off it
           if (!broke) { q.s = 'stagger'; q.tm = GUARD_BREAK; q.blk = false; }
-          q.vx = p.f * 2;
+          q.vx = dx * 2.2;
           continue;
         }
-        if (!broke) { p.s = 'stagger'; p.tm = BLOCK_STAGGER; p.vx = -p.f * 1.6; }
-        q.vx += p.f * 1.2;
+        if (!broke) { p.s = 'stagger'; p.tm = BLOCK_STAGGER; p.vx = -dx * 1.6; }
+        q.vx += dx * 1.2;
         return; // the strike ends here
       }
-      this.hurt(q, p.f, this.dmgOf(p, m.dmg), m.kb * (p.rg > 0 ? 1.25 : 1), p);
+      this.hurt(q, dx, this.dmgOf(p, m.dmg), m.kb * (p.rg > 0 ? 1.25 : 1), m.fire, dy);
+      if (m.stun && q.alive) q.tm = m.stun;
     }
   }
 
-  hurt(q, dir, dmg, kb = 2.2) {
+  // kx/ky: knockback direction (ky null = the usual little hop).
+  hurt(q, kx, dmg, kb = 2.2, burn = false, ky = null) {
     if (q.inv > 0 || !q.alive) return;
     dmg = Math.min(dmg, q.hp);
     q.hp -= dmg; q.inv = INVULN; q.hid = 0;
-    q.vx = dir * kb; q.vy = -1.8; q.g = false;
+    q.vx = kx * kb;
+    if (ky !== null && ky < -0.4) q.vy = Math.min(-1.8, ky * kb * 1.2);  // uppercuts pop enemies up
+    else if (ky !== null && ky > 0.4 && !q.g) q.vy = ky * kb;            // downward strikes spike them
+    else q.vy = -1.8;
+    q.g = false;
     if (q.s === 'dash') q.s = 'idle';
-    this.emit('hit', q.x + PW / 2, q.y + 6);
+    if (burn) { q.burn = Math.max(q.burn, BURN_TICKS); q.frz = 0; }
+    this.emit('hit', q.x + PW / 2, q.y + 6, Math.round(Math.atan2(q.vy, q.vx) * 100) / 100);
     this.emit('dmg', q.x + PW / 2, q.y - 2, dmg);
-    if (q.hp <= 0) {
-      q.hp = 0; q.alive = false; q.s = 'dead'; q.blk = false;
-      this.emit('death', q.x + PW / 2, q.y + 6);
-      this.dropWeapon(q); this.dropShield(q);
-    } else {
-      q.s = 'stagger'; q.tm = HURT_STAGGER;
-    }
+    if (q.hp <= 0) this.kill(q);
+    else { q.s = 'stagger'; q.tm = HURT_STAGGER; }
+  }
+
+  freeze(q, t = FREEZE_TICKS) {
+    if (!q.alive) return;
+    q.frz = t; q.burn = 0; q.blk = false;
+    q.s = 'stagger'; q.tm = Math.max(q.tm, t); q.vx *= 0.3;
+    this.emit('freeze', q.x + PW / 2, q.y + 7);
+  }
+
+  kill(q) {
+    q.hp = 0; q.alive = false; q.s = 'dead'; q.blk = false; q.burn = 0; q.frz = 0;
+    this.emit('death', q.x + PW / 2, q.y + 6);
+    this.dropWeapon(q); this.dropShield(q);
   }
 
   stomps() {
@@ -531,6 +614,119 @@ export class Game {
     }
   }
 
+  // ---------------- fire and ice ----------------
+  // Fire burns on floors, spreads through bushes, sets players alight and melts ice next to it.
+  ignite(cx, cy, ttl = 180) {
+    cx = mod(cx, COLS); cy = mod(cy, ROWS);
+    if (isSolid(cx, cy) || isWater(cx, cy)) return;
+    const bush = isBush(cx, cy);
+    if (!bush && !(isSolid(cx, cy + 1) || isPlat(cx, cy + 1))) return; // fire needs something to burn on
+    const k = cellKey(cx, cy);
+    this.flames.set(k, Math.max(this.flames.get(k) || 0, bush ? 260 : ttl));
+  }
+
+  melt(cx, cy) {
+    if (!isIce(cx, cy)) return;
+    const k = cellKey(cx, cy);
+    setTile(cx, cy, baseTile(cx, cy) === '~' ? '~' : '.');
+    this.melting.delete(k); this.frozen.delete(k);
+    this.emit('melt', cx * TILE + 4, cy * TILE + 4);
+  }
+
+  explode(x, y) {
+    this.emit('boom', x, y);
+    for (const q of this.players) {
+      if (!q.alive) continue;
+      const dx = wdelta(x, q.x + PW / 2, W), dy = wdelta(y, q.y + PH / 2, H);
+      if (dx * dx + dy * dy > 24 * 24) continue;
+      if (this.blocks(q, x, y)) { this.shieldHit(q, 12, false); continue; }
+      this.hurt(q, Math.sign(dx) || 1, 15, 3, !waterPt(q.x + PW / 2, q.y + 7));
+    }
+    const cx = cellOf(x), cy = cellOf(y);
+    for (let j = -2; j <= 2; j++) for (let i = -3; i <= 3; i++) {
+      if (Math.abs(i) + Math.abs(j) > 3) continue;
+      if (isIce(cx + i, cy + j)) { if (Math.abs(i) + Math.abs(j) <= 2) this.melt(cx + i, cy + j); }
+      else if (j <= 1) this.ignite(cx + i, cy + j);
+    }
+  }
+
+  // Frost flask: freezes players, snuffs out fire and turns nearby water into walkable ice.
+  frostBurst(x, y) {
+    this.emit('frost', x, y);
+    for (const q of this.players) {
+      if (!q.alive) continue;
+      const dx = wdelta(x, q.x + PW / 2, W), dy = wdelta(y, q.y + PH / 2, H);
+      if (dx * dx + dy * dy > 22 * 22) continue;
+      if (this.blocks(q, x, y)) { this.shieldHit(q, 10, false); continue; }
+      this.hurt(q, Math.sign(dx) || 1, 8, 0.6);
+      this.freeze(q);
+    }
+    const cx = cellOf(x), cy = cellOf(y);
+    for (let j = -3; j <= 3; j++) for (let i = -4; i <= 4; i++) {
+      if (i * i + j * j > 16) continue;
+      const k = cellKey(cx + i, cy + j);
+      this.flames.delete(k);
+      if (!isWater(cx + i, cy + j)) continue;
+      const bx = mod(cx + i, COLS) * TILE, by = mod(cy + j, ROWS) * TILE;
+      if (this.players.some(q => q.alive && overlap(q.x, q.y, PW, PH, bx, by, TILE, TILE))) continue; // don't entomb anyone
+      setTile(cx + i, cy + j, 'I');
+      this.frozen.set(k, FROZEN_TTL + rnd(120));
+    }
+  }
+
+  stepFire() {
+    for (const [k, ttl] of this.flames) {
+      const cx = k % COLS, cy = Math.floor(k / COLS);
+      const bush = isBush(cx, cy);
+      if (isWater(cx, cy) || isSolid(cx, cy) || (!bush && !(isSolid(cx, cy + 1) || isPlat(cx, cy + 1)))) { this.flames.delete(k); continue; }
+      if (ttl <= 1) {
+        this.flames.delete(k);
+        if (bush) setTile(cx, cy, ','); // burnt down to ash: no more hiding here this round
+        continue;
+      }
+      this.flames.set(k, ttl - 1);
+      if (bush && ttl % 24 === 0) { // burning bushes spread to neighbouring bushes
+        for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (isBush(cx + i, cy + j) && !this.flames.has(cellKey(cx + i, cy + j)) && Math.random() < 0.6) this.ignite(cx + i, cy + j);
+        }
+      }
+      for (const [i, j] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) { // heat melts ice next to the flames
+        if (!isIce(cx + i, cy + j)) continue;
+        const mk = cellKey(cx + i, cy + j), heat = (this.melting.get(mk) || 0) + 1;
+        if (heat >= ICE_MELT) this.melt(cx + i, cy + j); else this.melting.set(mk, heat);
+      }
+    }
+    for (const p of this.players) {
+      if (!p.alive) continue;
+      const x0 = cellOf(p.x), x1 = cellOf(p.x + PW - 0.01), y0 = cellOf(p.y), y1 = cellOf(p.y + PH - 0.01);
+      let inFire = false;
+      for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (this.flames.has(cellKey(cx, cy))) inFire = true;
+      if (inFire && !p.wet) { p.burn = Math.max(p.burn, 90); p.frz = 0; }
+      if (p.burn > 0) {
+        p.burn--;
+        if (p.burn % BURN_EVERY === 0) {
+          const d = Math.min(BURN_DMG, p.hp);
+          p.hp -= d; p.hid = 0;
+          this.emit('bdmg', p.x + PW / 2, p.y - 2, d);
+          if (p.hp <= 0) { this.kill(p); continue; }
+          // burning players set the bush they're in alight
+          const bx = cellOf(p.x + PW / 2), by = cellOf(p.y + PH / 2);
+          if (isBush(bx, by)) this.ignite(bx, by);
+        }
+      }
+    }
+  }
+
+  stepIce() {
+    for (const [k, ttl] of this.frozen) {
+      if (ttl <= 1) this.melt(k % COLS, Math.floor(k / COLS));
+      else this.frozen.set(k, ttl - 1);
+    }
+    if (this.t % 30 === 0) for (const [k, heat] of this.melting) { // ice slowly refreezes once the fire is gone
+      if (heat <= 3) this.melting.delete(k); else this.melting.set(k, heat - 3);
+    }
+  }
+
   // ---------------- items (weapons and shields on the ground and in flight) ----------------
   spawnItem(o) {
     this.items.push({ i: ++this.iid, a: Math.atan2(o.vy, o.vx || 0.001), age: 0, dmg: 1, ...o });
@@ -543,14 +739,16 @@ export class Game {
 
   spawnRandom() {
     let spot = null;
-    for (let t = 0; t < 12 && !spot; t++) {
+    for (let t = 0; t < 16 && !spot; t++) {
       const s = ITEM_SPOTS[rnd(ITEM_SPOTS.length)];
-      const clear = this.items.every(i => Math.abs(wdelta(i.x, s.x, W)) > 16 || Math.abs(wdelta(i.y, s.y, H)) > 16)
+      const clear = !isSolid(cellOf(s.x), cellOf(s.y))
+        && this.items.every(i => Math.abs(wdelta(i.x, s.x, W)) > 16 || Math.abs(wdelta(i.y, s.y, H)) > 16)
         && this.players.every(p => !p.alive || Math.abs(wdelta(p.x, s.x, W)) > 24 || Math.abs(wdelta(p.y, s.y, H)) > 24);
       if (clear) spot = s;
     }
     if (!spot) return;
-    const w = SPAWN_TABLE[rnd(SPAWN_TABLE.length)];
+    const table = MAPS[this.map].weapons;
+    const w = table[rnd(table.length)];
     const n = w === 'shield' ? 80 : WEAPONS[w].start || 0;
     this.spawnItem({ w, n, x: spot.x, y: spot.y, vx: 0, vy: 0, m: 'drop', o: null, a: 0 });
     this.emit('spawn', spot.x, spot.y);
@@ -559,16 +757,34 @@ export class Game {
   // Lay an item flat on the floor whose top is at floorY, with its sprite resting on the surface.
   rest(it, floorY) {
     it.m = 'rest'; it.vx = 0; it.vy = 0;
-    it.a = it.w === 'bow' ? Math.PI / 2 : it.w === 'shield' ? 0 : Math.cos(it.a) >= 0 ? 0 : Math.PI;
+    it.a = it.w === 'bow' ? Math.PI / 2 : (it.w === 'shield' || ITEMS[it.w].round) ? 0 : Math.cos(it.a) >= 0 ? 0 : Math.PI;
     it.y = floorY - bottomExtent(it.w, it.a);
+  }
+
+  // Something flying hit a floor/wall/player: pots burst, torches start a fire.
+  impact(it, x, y) {
+    const P = ITEMS[it.w];
+    if (it.m !== 'fly') return false;
+    if (P.explode) { this.explode(x, y); it.dead = true; return true; }
+    if (P.frost) { this.frostBurst(x, y); it.dead = true; return true; }
+    if (P.fire) this.ignite(cellOf(x), cellOf(y));
+    return false;
   }
 
   stepItems() {
     for (const it of this.items) {
-      if (it.m === 'rest') continue;
+      if (it.m === 'rest' || it.dead) continue;
       it.age++;
       const P = ITEMS[it.w];
-      it.vy = Math.min(it.vy + (it.m === 'fly' ? P.grav : 0.2), 4.5);
+      if (it.m === 'roll') { this.stepRoll(it); continue; }
+      const wet = waterPt(it.x, it.y);
+      if (wet) { // water slows everything down; flasks and pots still burst on contact
+        if (it.m === 'fly' && (P.explode || P.frost)) { this.impact(it, it.x, it.y); continue; }
+        if (!it.wet) this.emit('splash', it.x, Math.floor(it.y / TILE) * TILE);
+        it.vx *= 0.86; it.vy = Math.min(it.vy * 0.86 + 0.04, 0.9);
+        if (it.m === 'fly') it.m = 'drop';
+      } else it.vy = Math.min(it.vy + (it.m === 'fly' ? P.grav : 0.2), 4.5);
+      it.wet = wet;
       const n = Math.ceil(Math.max(Math.abs(it.vx), Math.abs(it.vy))) || 1;
       for (let s = 0; s < n; s++) {
         const ox = it.x, oy = it.y;
@@ -579,9 +795,14 @@ export class Game {
           if (solidPt(tx, ty) || (it.vy > 0 && platPt(tx, ty))) { it.m = 'rest'; this.emit('thunk', tx, ty); break; }
         } else if (solidPt(it.x, it.y) || (it.vy > 0 && platPt(it.x, it.y))) {
           it.x = ox; it.y = oy;
-          if (it.vy > 0 && (solidPt(ox, oy + 1.5) || platPt(ox, oy + 1.5))) { // landed on a floor
-            if (it.m === 'fly') this.emit('clatter', ox, oy);
-            this.rest(it, Math.floor((oy + 1.5) / TILE) * TILE);
+          if (this.impact(it, ox, oy)) break;
+          if (it.vy > 0 && floorPt(ox, oy + 1.5)) { // landed on a floor
+            if (it.m === 'fly') this.emit(P.roll ? 'thud' : 'clatter', ox, oy);
+            const floorY = Math.floor((oy + 1.5) / TILE) * TILE;
+            if (P.roll && Math.abs(it.vx) > 0.5) { // boulders keep rolling
+              it.m = 'roll'; it.vy = 0; it.vx *= 0.85; it.hit = [];
+              it.y = floorY - ITEMS.boulder.art[3];
+            } else this.rest(it, floorY);
             break;
           }
           if (solidPt(ox + Math.sign(it.vx) * 1.5, oy)) it.vx = -it.vx * 0.3; // wall
@@ -592,23 +813,50 @@ export class Game {
 
         if (it.m === 'fly' && this.itemHits(it, P)) break;
       }
-      if (it.m === 'fly') it.a = P.pointy ? Math.atan2(it.vy, it.vx) : it.a + 0.45 * (Math.sign(it.vx) || 1);
-      else if (it.m === 'drop') it.a += 0.2;
+      if (it.dead) continue;
+      if (it.m === 'fly') it.a = P.pointy ? Math.atan2(it.vy, it.vx) : it.a + (P.roll ? 0.15 : 0.45) * (Math.sign(it.vx) || 1);
+      else if (it.m === 'drop') it.a += wet ? 0.05 : 0.2;
     }
+    this.items = this.items.filter(i => !i.dead);
+  }
+
+  // A rolling boulder: crushes players in its way until it slows down. Ice barely slows it.
+  stepRoll(it) {
+    const r = ITEMS.boulder.art[3];
+    const onIce = isIce(cellOf(it.x), cellOf(it.y + r + 1.5));
+    it.vx *= onIce ? 0.997 : 0.986;
+    const nx = mod(it.x + it.vx, W);
+    if (solidPt(nx + Math.sign(it.vx) * r, it.y)) { it.vx = -it.vx * 0.45; this.emit('thud', it.x, it.y); }
+    else it.x = nx;
+    it.a += it.vx / r;
+    if (!floorPt(it.x, it.y + r + 1.5)) { it.m = 'drop'; it.vy = 0; return; } // rolled off a ledge
+    if (Math.abs(it.vx) > 1.1) {
+      for (const q of this.players) {
+        if (!q.alive || it.hit.includes(q.id)) continue;
+        if (Math.abs(wdelta(q.x + PW / 2, it.x, W)) > PW / 2 + r || Math.abs(wdelta(q.y + PH / 2, it.y, H)) > PH / 2 + r) continue;
+        it.hit.push(q.id);
+        if (this.blocks(q, it.x - it.vx * 4, it.y)) { this.shieldHit(q, 20, false); it.vx *= -0.4; }
+        else this.hurt(q, Math.sign(it.vx), 25, 3.4);
+      }
+    }
+    if (Math.abs(it.vx) < 0.25) this.rest(it, Math.round((it.y + r) / TILE) * TILE);
   }
 
   itemHits(it, P) {
     const hx = P.pointy ? it.x + Math.cos(it.a) * P.half : it.x;
     const hy = P.pointy ? it.y + Math.sin(it.a) * P.half : it.y;
-    const pad = P.pointy ? 1 : 3;
+    const pad = P.pointy ? 1 : P.roll ? 4 : 3;
     for (const q of this.players) {
       if (!q.alive || (q.id === it.o && it.age < 15)) continue;
       if (Math.abs(wdelta(q.x + PW / 2, hx, W)) > PW / 2 + pad || Math.abs(wdelta(q.y + PH / 2, hy, H)) > PH / 2 + pad) continue;
       if (this.blocks(q, hx - it.vx * 4, hy - it.vy * 4)) {
-        this.shieldHit(q, it.dmg, it.w === 'axe');
+        this.shieldHit(q, it.dmg, !!P.breaker);
+        if (this.impact(it, hx, hy)) return true;
         it.vx = -it.vx * 0.25; it.vy = -1.5;
       } else {
-        this.hurt(q, Math.sign(it.vx) || 1, it.dmg, 2);
+        const sp = Math.hypot(it.vx, it.vy) || 1;
+        this.hurt(q, it.vx / sp, it.dmg, P.roll ? 4 : 2.2, !!P.fire, it.vy / sp);
+        if (this.impact(it, hx, hy)) return true;
         it.vx *= -0.2; it.vy = -1.5;
       }
       it.m = 'drop';
@@ -637,14 +885,19 @@ export class Game {
   }
 
   snapshot() {
+    const tl = [];
+    for (const [k, ch] of changes) tl.push(k, ch);
     return {
       t: this.t, m: this.map, ph: this.phase, msg: this.msg,
       p: this.players.map(p => ({
         i: p.id, n: p.name, c: p.c, ch: p.ch, x: r1(p.x), y: r1(p.y), vx: r2(p.vx), vy: r2(p.vy), f: p.f,
         hp: p.hp, sh: Math.ceil(p.sh), s: p.s, w: p.w, am: p.n, sc: p.score, b: p.blk ? 1 : 0, inv: p.inv, g: p.g ? 1 : 0,
         aim: p.aimA === null ? null : r2(p.aimA), cd: p.cd, rg: p.rg > 0 ? 1 : 0, hid: p.hid > 0 ? 1 : 0,
+        bn: p.burn > 0 ? 1 : 0, fz: p.frz > 0 ? 1 : 0, wt: p.wet ? 1 : 0, tm: p.s === 'strike' || p.s === 'windup' ? p.tm : 0,
       })),
       it: this.items.map(i => ({ i: i.i, w: i.w, x: r1(i.x), y: r1(i.y), a: r2(i.a) })),
+      fi: [...this.flames.keys()],
+      tl,
       ev: this.events,
     };
   }

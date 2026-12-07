@@ -2,7 +2,6 @@
 // Produces { h: heldBits, c: [jump, attack, throw, interact, ability] press counters, a: aimAngle|null }.
 // Press counters (instead of edges) mean a quick tap is never lost between network packets.
 import { B } from './sim.js';
-import { W, H } from './level.js';
 
 const KEYS = {
   KeyA: B.left, KeyD: B.right, KeyW: B.jump, Space: B.jump, KeyS: B.down, ArrowLeft: B.left, ArrowRight: B.right,
@@ -15,8 +14,10 @@ const DEAD = 0.35; // right-stick deadzone
 export const isTouchDevice = () => matchMedia('(pointer: coarse)').matches;
 
 export class Input {
-  constructor(canvas) {
+  // toWorld(clientX, clientY) -> {x, y} in game pixels.
+  constructor(canvas, toWorld) {
     this.canvas = canvas;
+    this.toWorld = toWorld;
     this.enabled = false;
     this.down = new Set();   // keyboard codes held
     this.mouseHeld = 0;      // bits held via mouse buttons
@@ -40,7 +41,7 @@ export class Input {
     addEventListener('keyup', e => { this.down.delete(e.code); });
     addEventListener('mousedown', e => {
       const b = MOUSE[e.button];
-      if (!this.enabled || !b || e.target.closest('button, .tbtn, #touch')) return;
+      if (!this.enabled || !b || e.target.closest('button, .tbtn, #touch, #pause, #scorebar')) return;
       e.preventDefault();
       this.mode = 'mouse';
       this.trackMouse(e);
@@ -54,10 +55,10 @@ export class Input {
     this.buildTouch();
   }
 
-  trackMouse(e) {
-    const r = this.canvas.getBoundingClientRect();
-    this.mouse = { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
-  }
+  trackMouse(e) { this.mouse = this.toWorld(e.clientX, e.clientY); }
+
+  // Forget everything held (e.g. when a menu opens over the game).
+  clear() { this.down.clear(); this.mouseHeld = 0; this.touchHeld = 0; this.stick = { x: 0, y: 0 }; }
 
   // ---------- touch: floating stick on the left, action buttons on the right ----------
   buildTouch() {
@@ -147,7 +148,7 @@ export class Input {
     const deg = Math.round(frac * 360);
     if (this._cdDeg !== deg) {
       this._cdDeg = deg;
-      this.touchRoot.querySelector('#tCd').style.background = deg ? `conic-gradient(rgba(14,11,20,.75) ${deg}deg, transparent 0)` : 'none';
+      this.touchRoot.querySelector('#tCd').style.background = deg ? `conic-gradient(rgba(10,9,8,.75) ${deg}deg, transparent 0)` : 'none';
     }
   }
 
