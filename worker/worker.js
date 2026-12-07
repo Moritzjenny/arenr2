@@ -1,7 +1,7 @@
 // Arenr ICE endpoint: hands out short-lived Cloudflare TURN credentials so players behind strict
 // NATs can still connect (relayed only when a direct P2P path fails). Deployed as a Cloudflare Worker.
 // Secrets (set with `npx wrangler secret put ...`): TURN_KEY_ID, TURN_KEY_API_TOKEN
-const ALLOWED = [/^https:\/\/linusfessler\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
+const ALLOWED = [/^https:\/\/linusfessler\.github\.io$/, /^https:\/\/moritzjenny\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const TTL = 6 * 3600; // credentials valid for 6 hours (longer than any session)
 
 export default {

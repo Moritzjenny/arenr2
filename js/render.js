@@ -8,7 +8,8 @@ import { sfx } from './sfx.js';
 
 // ---------------------------------------------------------------- palette & sprites
 const PAL = {
-  s: '#e8b48a', S: '#c08860', e: '#2a2026',
+  s: '#93ad78', S: '#64824e', e: '#2a2026', // s/S: rotting zombie flesh
+  E: '#ff3b2f', m: '#3e4f30', q: '#7a1e1e', f: '#6e6a60', // glowing eye, sunken socket/mouth, dried blood, grimy rag
   W: '#eef1f6', V: '#a9b0c0', v: '#6c7286',
   H: '#f4cc6c', h: '#d49a3a', d: '#a36d22', D: '#6e4818',
   l: '#5a3a22', L: '#8e5e34',
@@ -74,143 +75,144 @@ function rotate(img, ang, px, py) {
 
 // ---------------------------------------------------------------- characters
 // Full-body outfits, 12 x 13, facing right. Legs (rows 12-15) and the front arm are drawn on top,
-// animated. c/C/T = team colour light/mid/dark.
+// animated. c/C/T = team colour light/mid/dark. Everyone is undead: green rotting skin (s/S), a glowing
+// eye (E), sunken sockets and gaping mouths (m/K, teeth n), dried blood (q) and torn, holed clothes.
 const CLASSES = {
-  knight: { sleeve: 'V', hand: 'W', leg: 'V', boot: 'v', body: [
-    '..cc........',
-    '...cCc......',
+  knight: { sleeve: 'V', hand: 's', leg: 'V', boot: 'v', body: [
+    '..c.c.......',
+    '...cC.......',
     '....cVWWV...',
-    '...VWWWWWV..',
-    '...VWWWWWW..',
-    '...VWWkkkk..',
-    '...VVWWWWW..',
-    '....vVVVV...',
-    '..WWVcccVW..',
-    '..VVvcCccv..',
-    '...vccCccv..',
+    '...VWWWVWV..',
+    '...VWWWWVv..',
+    '...VWVsmEs..',
+    '...VVsssmn..',
+    '....vVSSV...',
+    '..WWVcKcVW..',
+    '..VVvcnKcv..',
+    '...vcqCccv..',
     '...lLHLLl...',
-    '....cCcC....',
+    '....cC.C....',
   ] },
   ranger: { sleeve: 'g', hand: 's', leg: 'G', boot: 'l', body: [
     '............',
-    '.....GGG....',
+    '.....GG.....',
     '....GggGG...',
-    '...GggggGG..',
+    '...GggGgGG..',
     '...GgGsssG..',
-    '...GgSsesg..',
-    '..cGgSsss...',
-    '..cGGgSs....',
-    '.ncCggggg...',
+    '...GgSmEsg..',
+    '..cGgSsKn...',
+    '..cGGgSq....',
+    '.ncCgfggg...',
     '.lcClgLgg...',
-    '.lcCgLggg...',
+    '.lcCgLg.g...',
     '..cClLHLl...',
-    '..c..GgGG...',
+    '..c..G.GG...',
   ] },
   brute: { sleeve: 's', hand: 's', leg: 's', boot: 'b', wide: true, body: [
-    '.n.......n..',
-    '.Nn.....nN..',
+    '.n..........',
+    '.Nn......N..',
     '..NVVVVVN...',
-    '...VWWWWV...',
+    '...VWWVWV...',
     '...vssssss..',
-    '...sSssess..',
-    '...SzzZzss..',
-    '..bzzzzzz...',
-    'bbBsszzzss..',
-    'bBssSzsSss..',
-    '..sSsssSs...',
+    '...sSsmEss..',
+    '...SzzKnzs..',
+    '..bz.zzqz...',
+    'bbBsnKnKss..',
+    'bBsSnKnSqs..',
+    '..sSsqsSs...',
     '..lcCcCcl...',
-    '..bBbBbBb...',
+    '..bB.BbB....',
   ] },
   monk: { sleeve: 'c', hand: 's', robe: 'c', robeDark: 'C', boot: 'l', body: [
     '............',
     '............',
-    '....SSss....',
+    '....SSnn....',
+    '...SsKsKss..',
     '...Sssssss..',
-    '...Sssssss..',
-    '...SSssess..',
-    '...SSsssss..',
-    '....SSsss...',
-    '...cHcccc...',
-    '..cCcHcccc..',
-    '..cCccHccc..',
+    '...SSsmEss..',
+    '...SSssKnK..',
+    '....SSsKs...',
+    '...cHcqcc...',
+    '..cCcHc.cc..',
+    '..cCccHcfc..',
     '..CTllllcC..',
-    '..cCccccc...',
+    '..cC.cc.c...',
   ] },
-  rogue: { sleeve: 'k', hand: 'K', leg: 'k', boot: 'K', body: [
+  rogue: { sleeve: 'k', hand: 's', leg: 'k', boot: 'K', body: [
     '............',
     '....kkk.....',
     '...kKkkk....',
-    '..kKkkkkk...',
+    '..kKkk.kk...',
     '..kKkkkkkk..',
-    '..kKkksese..',
-    '..kKccccc...',
-    'cc.KKccc....',
-    '.c.kKkkkk...',
-    '...kKlkkk...',
+    '..kKkksEsE..',
+    '..kKcccKn...',
+    'cc.KKcSs....',
+    '.c.kKkqkk...',
+    '...kKlk.k...',
     '...kKklkk...',
     '...lLHLLl...',
-    '...kKkKk....',
+    '...kK.Kk....',
   ] },
   cleric: { sleeve: 'w', hand: 's', robe: 'w', robeDark: 'x', boot: 'l', body: [
-    '.....H......',
+    '......H.....',
     '....xwH.....',
     '....xcw.....',
     '...xwcww....',
     '...HhHhH....',
-    '...Sssses...',
-    '...Sssss....',
-    '...wSSsw....',
-    '..xwcwwwc...',
-    '..xwcHwwc...',
+    '...SssmEs...',
+    '...SssKn....',
+    '...wSSqw....',
+    '..xwcwqwc...',
+    '..xwcHwqc...',
     '..xwcwwwc...',
     '..xwchHhc...',
-    '..xwcwwwc...',
+    '..x.cw.wc...',
   ] },
 };
 CLASSES.pyro = { sleeve: 'c', hand: 's', robe: 'c', robeDark: 'C', boot: 'K', body: [
   '.....C......',
   '....cC......',
-  '...ccCC.....',
+  '...cc.C.....',
   '..cccccC....',
   '..ccCsssc...',
-  '..cCSssesS..',
-  '..cCSssss...',
-  '...CSzzz....',
-  '..cCzcccc...',
+  '..cCSsmEsS..',
+  '..cCSsKnK...',
+  '...CSzkz....',
+  '..cCzcqcc...',
   '..cCccHcc...',
-  '..cCcccHc...',
+  '..cCc.cHc...',
   '..CTcccccC..',
-  '..cCccccc...',
+  '..cC.cc.c...',
 ] };
 CLASSES.valkyrie = { sleeve: 'V', hand: 's', leg: 'V', boot: 'l', body: [
   '............',
   'W...........',
-  'WW..VWWV....',
-  '.WWVWWWWV...',
+  '.W..VWWV....',
+  '.WWVWWVWV...',
   '..HVVVVVVV..',
-  '..HhSssess..',
-  '..HhSsssss..',
-  '..Hh.SSss...',
-  '..hHVcccV...',
-  '..h.VcCcVV..',
-  '...VccccCV..',
+  '..HhSsmEss..',
+  '..HhSsKnKs..',
+  '..H..SSss...',
+  '..hHVcqcV...',
+  '..h.VcCKVV..',
+  '...VccqcCV..',
   '...lLHLLl...',
-  '....cCcC....',
+  '....cC.C....',
 ] };
 CLASSES.trapper = { sleeve: 'b', hand: 's', leg: 'B', boot: 'l', body: [
   '............',
-  '....NnnN....',
+  '....Nn.N....',
   '...NnnnnN...',
-  '...bBBBBBb..',
+  '...bBB.BBb..',
   '...bsssss...',
-  '...SSssses..',
-  '...SSsssss..',
-  '..cc.Ssss...',
-  '.cCccbbbb...',
+  '...SSssmEs..',
+  '...SSssKnK..',
+  '..cc.SsKs...',
+  '.cCccbqbb...',
   '..CcbBLbb...',
-  '...bbLbbb...',
+  '...bb.bbb...',
   '...lLHLLl...',
-  '...bBbBb....',
+  '...bB.Bb....',
 ] };
 const SHOULDER = [6, 8];
 const spriteCache = new Map();
@@ -991,7 +993,7 @@ function poseFor(p, aim) {
     if (swing) { const a = aim + 1.1; return { h: at(a, 3), a }; }
     return { h: at(aim, 4), a: aim };
   }
-  if (w === 'fists') return { h: [8, 10 + (p.bob || 0)], a: null };
+  if (w === 'fists') return { h: [11, 8 + (p.bob || 0)], a: null, reach: true }; // zombie arms stretched out in front
   return { h: [rest[0], rest[1] + (p.bob || 0)], a: rest[2] === 'aim' ? aim : rest[2] };
 }
 
@@ -1025,7 +1027,8 @@ function paintFigure(S, p, theme, t, ox, oy) {
   aim = Math.atan2(Math.sin(aim), Math.cos(aim));
   aim = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, aim));
   const moving = Math.abs(p.vx) > 0.2 && p.s !== 'dead';
-  p.bob = st === 'idle' && p.g && !moving && Math.floor((t + p.c * 13) / 36) % 2 ? 1 : 0;
+  // idle: a slow sway; walking: a lurching, shambling 1-pixel dip on every other step
+  p.bob = st === 'idle' && p.g && (moving ? Math.floor(p.x / 6) & 1 : Math.floor((t + p.c * 13) / 36) % 2) ? 1 : 0;
   const bob = p.bob;
   const shield = makeShield(theme, p.c);
 
@@ -1044,9 +1047,15 @@ function paintFigure(S, p, theme, t, ox, oy) {
     if (!p.g) P(3, 15, 5, 1, L);
   } else for (const [lx, lift] of legs) { P(lx, 12, 2, 3 - lift, cls.leg); P(lx, 15 - lift, 2, 1, cls.boot); }
 
+  const pose = poseFor(p, aim), [hx, hy] = pose.h, w = p.w || 'fists';
+  if (pose.reach) { // the far arm reaches forward too, a pixel higher, half hidden behind the body
+    const sl = cls.sleeve === 'c' ? team : PAL[cls.sleeve];
+    line(S, ox + SHOULDER[0] - 1, oy + SHOULDER[1] - 1 + bob, ox + hx - 1, oy + hy - 1, shade(sl, 0.7));
+    P(hx - 1, hy - 1, 2, 1, 'S');
+  }
+
   S.drawImage(bodySprite(p.ch, p.c), ox, oy + bob);
 
-  const pose = poseFor(p, aim), [hx, hy] = pose.h, w = p.w || 'fists';
   const wp = WEAPON_ART[w];
   const drawWeapon = () => {
     if (!wp || pose.a === null || pose.a === undefined) return;
@@ -1182,11 +1191,11 @@ export class Renderer {
       switch (e.k) {
         case 'hit': {
           const a = Number.isFinite(e.v) ? e.v : -Math.PI / 2;
-          for (let i = 0; i < 12; i++) { const s = 0.8 + Math.random() * 2, d = a + (Math.random() - 0.5) * 1.4; this.particles.push({ x: e.x, y: e.y, vx: Math.cos(d) * s, vy: Math.sin(d) * s - 0.6, l: 20 + Math.random() * 20, c: ['#c02828', '#e04848', '#8a1818'][i % 3], gr: 0.12 }); }
+          for (let i = 0; i < 12; i++) { const s = 0.8 + Math.random() * 2, d = a + (Math.random() - 0.5) * 1.4; this.particles.push({ x: e.x, y: e.y, vx: Math.cos(d) * s, vy: Math.sin(d) * s - 0.6, l: 20 + Math.random() * 20, c: ['#86a83c', '#7a1a1a', '#4e6a24'][i % 3], gr: 0.12 }); }
           this.flashes.push({ x: e.x, y: e.y, l: 4 });
           this.shake = Math.max(this.shake, 3); sfx.hit(); break;
         }
-        case 'death': B(26, ['#c02828', '#e04848', '#8a1818'], 3); this.shake = 6; sfx.death(); break;
+        case 'death': B(26, ['#86a83c', '#7a1a1a', '#4e6a24'], 3); this.shake = 6; sfx.death(); break;
         case 'clang': B(10, ['#fff4c0', '#f6d27a', '#ffffff'], 3); this.flashes.push({ x: e.x, y: e.y, l: 3 }); this.shake = Math.max(this.shake, 2); sfx.clang(); break;
         case 'sbreak': B(16, ['#a36d22', '#d49a3a', '#7a5018', '#eef0f6'], 3.2); this.shake = 5; sfx.shatter(); this.text(e.x - 10, e.y - 8, 'BREAK', '#ffb070'); break;
         case 'dmg': this.text(e.x, e.y, e.v, e.v >= 30 ? '#ff6a4a' : e.v >= 18 ? '#ffd27a' : '#ffffff'); break;
