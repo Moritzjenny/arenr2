@@ -4,8 +4,7 @@
 import { B } from './sim.js';
 
 const KEYS = {
-  KeyA: B.left, KeyD: B.right, KeyW: B.jump, Space: B.jump, KeyS: B.down, ArrowLeft: B.left, ArrowRight: B.right,
-  ArrowUp: B.jump, ArrowDown: B.down, KeyE: B.throw, KeyF: B.interact, KeyQ: B.ability, ShiftLeft: B.ability,
+  KeyA: B.left, KeyD: B.right, KeyW: B.up, Space: B.jump, KeyS: B.down, KeyE: B.throw, KeyF: B.interact, KeyQ: B.ability, ShiftLeft: B.ability,
 };
 const COUNTED = { [B.jump]: 0, [B.attack]: 1, [B.throw]: 2, [B.interact]: 3, [B.ability]: 4 };
 const MOUSE = { 0: B.attack, 1: B.throw, 2: B.block };
@@ -95,9 +94,7 @@ export class Input {
         let dx = (t.clientX - sx) / R, dy = (t.clientY - sy) / R;
         const len = Math.hypot(dx, dy);
         if (len > 1) { dx /= len; dy /= len; }
-        const wasUp = this.stick.y < -0.6;
         this.stick = { x: dx, y: dy };
-        if (!wasUp && dy < -0.6) this.press(B.jump); // flick up to jump
         knob.style.transform = `translate(calc(-50% + ${dx * R}px), calc(-50% + ${dy * R}px))`;
       }
     };
@@ -187,7 +184,7 @@ export class Input {
     for (const code of this.down) h |= KEYS[code];
     if (this.stick.x < -0.3) h |= B.left;
     if (this.stick.x > 0.3) h |= B.right;
-    if (this.stick.y < -0.6) h |= B.jump | B.up;
+    if (this.stick.y < -0.6) h |= B.up; // up climbs; jumping is its own button
     if (this.stick.y > 0.6) h |= B.down;
     let a = null;
     if (this.mode === 'mouse' && this.mouse && origin) a = Math.atan2(this.mouse.y - origin.y, this.mouse.x - origin.x);

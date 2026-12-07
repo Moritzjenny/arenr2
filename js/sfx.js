@@ -4,6 +4,22 @@ export function initAudio() {
   try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch { ac = null; }
 }
 
+export const audioCtx = () => ac;
+
+// A soft blip with a gentle attack (menu sounds: no click at the start, very quiet).
+function blip(freq, dur, vol, type = 'sine', slide = 0) {
+  if (!ac || ac.state !== 'running') return;
+  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(freq + slide, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ac.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+let lastHover = 0;
+
 function tone(freq, dur, type = 'square', vol = 0.05, slide = 0) {
   if (!ac) return;
   const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
@@ -49,6 +65,7 @@ export const sfx = {
   shatter: () => { noise(0.3, 0.3, 900); tone(160, 0.3, 'sawtooth', 0.05, -100); },
   heal: () => { tone(520, 0.12, 'triangle', 0.04, 200); setTimeout(() => tone(780, 0.2, 'triangle', 0.035, 200), 90); },
   charge: () => { noise(0.25, 0.15, 1200); tone(140, 0.25, 'sawtooth', 0.04, 160); },
+  tele: () => { tone(500, 0.18, 'sine', 0.05, 700); tone(1000, 0.2, 'triangle', 0.025, -300); },
   blink: () => { tone(900, 0.1, 'sine', 0.05, -600); tone(1400, 0.12, 'triangle', 0.03, 400); },
   rage: () => { tone(90, 0.4, 'sawtooth', 0.06, 60); noise(0.3, 0.12, 400); },
   wave: () => { tone(70, 0.35, 'square', 0.06, -30); noise(0.35, 0.25, 250); },
@@ -58,5 +75,8 @@ export const sfx = {
   freeze: () => { tone(1800, 0.25, 'triangle', 0.03, 900); noise(0.3, 0.12, 6000); },
   sizzle: () => noise(0.35, 0.08, 5200),
   splash: () => { noise(0.25, 0.14, 1400); tone(240, 0.12, 'sine', 0.03, -120); },
+  uiHover: () => { const now = performance.now(); if (now - lastHover < 70) return; lastHover = now; blip(1320, 0.05, 0.012); },
+  uiClick: () => { blip(660, 0.07, 0.04, 'triangle', 220); setTimeout(() => blip(990, 0.09, 0.03, 'triangle'), 45); },
+  uiBack: () => { blip(660, 0.08, 0.035, 'triangle', -200); },
   round: () => { tone(392, 0.15, 'square', 0.04); setTimeout(() => tone(523, 0.3, 'square', 0.04), 150); },
 };

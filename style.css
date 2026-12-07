@@ -19,10 +19,23 @@ body {
 }
 [hidden] { display: none !important; }
 
-/* the selected arena, dimmed, behind the main menu */
+/* The generated arena is shown next to the menu (wide screens) or inside it (narrow screens). */
 #menuBg {
-  position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover;
-  image-rendering: pixelated; filter: brightness(.45) saturate(.9); z-index: -1;
+  position: fixed; top: 0; bottom: 0; right: 0; left: 440px; width: calc(100% - 440px); height: 100%;
+  object-fit: contain; image-rendering: pixelated; background: #0b0a09; z-index: -1;
+}
+#mapBig { display: none; width: 100%; aspect-ratio: 16 / 9; image-rendering: pixelated; border: 3px solid var(--edge); }
+#mapSection { display: flex; flex-direction: column; gap: 10px; } /* same spacing as the rest of the panel */
+.maprow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#mapName { color: var(--gold-hi); font-size: 8px; line-height: 1.5; }
+#rerollBtn { flex: none; padding: 8px 12px; font-size: 8px; }
+@media (min-width: 900px) {
+  body:has(#menu:not([hidden])) { justify-content: flex-start; }
+  #menu { width: 440px; max-width: 440px; height: 100dvh; max-height: 100dvh; border-width: 0 4px 0 0; box-shadow: none; }
+}
+@media (max-width: 899px) {
+  #menuBg { display: none; }
+  #mapBig { display: block; }
 }
 
 .panel {
@@ -61,11 +74,19 @@ button.danger:hover { background: #a3402c; }
 #status { min-height: 1em; margin: 0; color: #ee8a2e; line-height: 1.6; }
 .keys { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; color: var(--dim); line-height: 1.6; font-size: 8px; }
 .keys b { color: var(--text); }
+#keysHelp, #pauseKeys { flex-direction: row; flex-wrap: wrap; gap: 8px 14px; }
+#pause #pauseKeys { justify-content: center; }
+.key { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+kbd {
+  font: inherit; font-size: 7px; color: var(--text); background: var(--panel-hi); padding: 3px 4px 2px;
+  border: 1px solid var(--edge); box-shadow: inset 0 -2px 0 var(--deep); min-width: 14px; text-align: center; line-height: 1.2;
+}
+kbd.pa { color: #6fd36a; } kbd.pb { color: #ff6a5a; } kbd.py { color: #f2c94c; }
 .dim { color: var(--muted); margin: 0; line-height: 1.6; font-size: 8px; }
 
-.grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.grid.maps { grid-template-columns: repeat(3, 1fr); }
-.pick {
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.grid.maps { grid-template-columns: repeat(2, 1fr); }
+.pick { min-width: 0;
   display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px;
   background: var(--deep); color: var(--text); box-shadow: none; border: 3px solid var(--edge); font-size: 7px;
 }

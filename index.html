@@ -26,20 +26,16 @@
     <div id="mapSection">
       <label>Arena</label>
       <div id="maps" class="grid maps"></div>
+      <img id="mapBig" alt="">
+      <div class="maprow"><span id="mapName"></span><button id="rerollBtn" class="secondary" title="Generate another map">Reroll</button></div>
     </div>
     <button id="joinBtn" hidden>Join game</button>
     <button id="hostBtn">Host a game</button>
+    <button id="musicBtn" class="secondary" title="Music on / off (M)"></button>
     <p id="status"></p>
-    <div class="keys" id="keysHelp">
-      <div><b>A / D</b> move &nbsp; <b>W / Space</b> jump &nbsp; <b>S</b> drop down</div>
-      <div><b>Mouse</b> aim &nbsp; <b>Left click</b> attack toward the cursor</div>
-      <div><b>Right click</b> (hold) shield, facing the cursor</div>
-      <div><b>Q / Shift</b> ability &nbsp; <b>E</b> throw &nbsp; <b>F</b> pick up / swap &nbsp; <b>Esc</b> menu</div>
-      <div class="dim">Every arena has its own weapons. Fire spreads through bushes and melts ice, frost freezes water, water puts out flames.</div>
-      <div class="dim">Controller: left stick move, right stick aim, A jump, RT attack, LT shield, Y ability, RB throw, B swap</div>
-    </div>
+    <div class="keys" id="keysHelp"></div>
     <div class="keys" id="touchHelp" hidden>
-      <div><b>Left thumb</b>: drag anywhere to move, flick up to jump</div>
+      <div><b>Left thumb</b>: drag anywhere to move, push up to climb ladders. <b>JUMP</b> button to jump.</div>
       <div><b>Right thumb</b>: ATTACK, SHIELD, SKILL. Attacks aim at the nearest enemy automatically, or drag from the button to aim.</div>
       <div class="dim">Play in landscape for the best view.</div>
     </div>
@@ -57,12 +53,9 @@
       <h2>Menu</h2>
       <button id="resumeBtn">Resume</button>
       <button id="copyBtn" class="secondary">Copy invite link</button>
+      <button id="musicBtn2" class="secondary" title="Music on / off (M)"></button>
       <button id="quitBtn" class="danger">Quit to main menu</button>
-      <div class="keys" id="pauseKeys">
-        <div><b>A / D</b> move &nbsp; <b>W</b> jump &nbsp; <b>S</b> drop</div>
-        <div><b>LMB</b> attack &nbsp; <b>RMB</b> shield &nbsp; <b>Q</b> ability</div>
-        <div><b>E</b> throw &nbsp; <b>F</b> swap &nbsp; <b>Esc</b> close</div>
-      </div>
+      <div class="keys" id="pauseKeys"></div>
       <p class="dim">The fight goes on while this menu is open.</p>
     </div>
   </div>

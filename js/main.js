@@ -2,10 +2,11 @@
 // The host's browser runs the simulation and streams snapshots; clients send inputs and render,
 // predicting their own player locally so it reacts instantly.
 import { Game, MAX_PLAYERS, COLORS, CHARACTERS, CHAR_IDS, NCOUNT, PW } from './sim.js';
-import { W, H, mod, wdelta, MAPS, setMap, mapIndex, syncTiles } from './level.js';
+import { W, H, mod, wdelta, THEMES, THEME_IDS, setMap, mapKey, mapTheme, mapKeyOf, parseKey, randomSeed, mapTitle, syncTiles } from './level.js';
 import { Renderer, portrait, mapPreview } from './render.js';
 import { Input, isTouchDevice } from './input.js';
-import { initAudio } from './sfx.js';
+import { initAudio, sfx } from './sfx.js';
+import { music } from './music.js';
 import { iceServers } from './ice.js';
 
 const PREFIX = 'arenr-v4-'; // bump whenever host/client messages change, so mismatched versions can't meet
@@ -36,8 +37,9 @@ const params = new URLSearchParams(location.search);
 const joinCode = (params.get('room') || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 $('name').value = localStorage.getItem('arenr-name') || '';
 let myChar = CHARACTERS[localStorage.getItem('arenr-char')] ? localStorage.getItem('arenr-char') : 'knight';
-let myMap = Math.min(MAPS.length - 1, Math.max(0, +localStorage.getItem('arenr-map') || 0));
-const previews = [];
+// The arena: a theme plus a seed; picking a theme (or rerolling) generates a fresh one.
+let myMap = String(localStorage.getItem('arenr-map') || '');
+if (!/^[a-z]+:[0-9]+$/.test(myMap) || !THEMES[myMap.split(':')[0]]) myMap = mapKeyOf('greece', randomSeed());
 
 function buildMenu() {
   const chars = $('chars');
@@ -55,25 +57,29 @@ function buildMenu() {
   sync();
 
   const maps = $('maps');
-  maps.innerHTML = '';
-  MAPS.forEach((m, i) => {
-    setMap(i);
-    previews[i] = mapPreview(i).toDataURL();
-    const b = document.createElement('button');
-    b.className = 'pick map'; b.dataset.i = i;
-    b.innerHTML = `<img src="${previews[i]}" alt=""><b>${m.name}</b><small>${m.sub}</small>`;
-    maps.append(b);
-  });
-  setMap(myMap);
-  const syncMap = () => {
-    for (const b of maps.children) b.classList.toggle('sel', +b.dataset.i === myMap);
-    $('menuBg').src = previews[joinCode ? 0 : myMap];
+  const thumbs = {}; // theme -> preview image of its last generated map
+  const render = key => { setMap(key); return mapPreview().toDataURL(); };
+  for (const id of THEME_IDS) thumbs[id] = render(id === parseKey(myMap).theme ? myMap : mapKeyOf(id, randomSeed()));
+  maps.innerHTML = THEME_IDS.map(id => `<button class="pick map" data-t="${id}"><img alt=""><b>${THEMES[id].name}</b></button>`).join('');
+  const show = () => {
+    const theme = parseKey(myMap).theme;
+    setMap(myMap);
+    for (const b of maps.children) {
+      b.classList.toggle('sel', b.dataset.t === theme);
+      b.querySelector('img').src = thumbs[b.dataset.t];
+    }
+    $('menuBg').src = $('mapBig').src = thumbs[theme];
+    $('mapName').textContent = `${mapTitle()}, ${THEMES[theme].name}`;
   };
-  maps.onclick = e => {
-    const b = e.target.closest('.map'); if (!b) return;
-    myMap = +b.dataset.i; localStorage.setItem('arenr-map', myMap); syncMap();
+  const generateMap = theme => {
+    myMap = mapKeyOf(theme, randomSeed());
+    thumbs[theme] = render(myMap);
+    localStorage.setItem('arenr-map', myMap);
+    show();
   };
-  syncMap();
+  maps.onclick = e => { const b = e.target.closest('.map'); if (b) generateMap(b.dataset.t); };
+  $('rerollBtn').onclick = () => generateMap(parseKey(myMap).theme);
+  show();
 }
 buildMenu();
 
@@ -85,6 +91,37 @@ if (joinCode) {
   $('mapSection').hidden = true;
 }
 if (touch) { $('keysHelp').hidden = true; $('touchHelp').hidden = false; $('pauseKeys').hidden = true; }
+
+// Controls help: keyboard or controller, whichever was used last. Each key + action never breaks apart.
+const HELP = {
+  kbd: [['A D', 'move'], ['Space', 'jump'], ['W', 'climb up'], ['S', 'climb down / drop'], ['Mouse', 'aim'], ['LMB', 'attack'],
+    ['RMB', 'hold to shield'], ['Q Shift', 'ability'], ['E', 'throw'], ['F', 'pick up / swap'], ['M', 'music on / off'], ['Esc', 'menu']],
+  pad: [['LS', 'move / climb'], ['RS', 'aim'], ['A', 'jump'], ['RT', 'attack'], ['LT', 'hold to shield'], ['Y', 'ability'],
+    ['RB', 'throw'], ['B', 'pick up / swap'], ['Start', 'menu']],
+};
+let helpKind = '';
+function showHelp(kind) {
+  if (kind === helpKind || touch) return;
+  helpKind = kind;
+  const cap = k => `<kbd class="${kind === 'pad' && /^[ABY]$/.test(k) ? 'p' + k.toLowerCase() : ''}">${k}</kbd>`;
+  const html = HELP[kind].map(([keys, what]) => `<span class="key">${keys.split(' ').map(cap).join('')} ${what}</span>`).join('');
+  $('keysHelp').innerHTML = $('pauseKeys').innerHTML = html;
+}
+showHelp('kbd');
+addEventListener('keydown', () => showHelp('kbd'));
+addEventListener('mousedown', () => showHelp('kbd'));
+let padStart = false;
+(function watchPads() {
+  let start = false;
+  for (const gp of (navigator.getGamepads ? navigator.getGamepads() : [])) {
+    if (!gp) continue;
+    if (gp.buttons.some(b => b.pressed) || gp.axes.some(a => Math.abs(a) > 0.5)) showHelp('pad');
+    if (gp.buttons[9] && gp.buttons[9].pressed) start = true;
+  }
+  if (start && !padStart && mode) setPause(!pauseOpen()); // Start opens / closes the menu
+  padStart = start;
+  requestAnimationFrame(watchPads);
+})();
 const status = msg => { $('status').textContent = msg; };
 const busy = on => { $('hostBtn').disabled = on; $('joinBtn').disabled = on; };
 const playerName = () => {
@@ -92,6 +129,30 @@ const playerName = () => {
   localStorage.setItem('arenr-name', n);
   return n;
 };
+// ---------- music and menu sounds ----------
+// Browsers only allow sound after the first click or key press: start the audio (and the menu music) then.
+music.play('menu');
+const wakeAudio = () => initAudio();
+addEventListener('pointerdown', wakeAudio, true);
+addEventListener('keydown', wakeAudio, true);
+const syncMusicBtns = () => { for (const id of ['musicBtn', 'musicBtn2']) $(id).textContent = 'Music: ' + (music.enabled ? 'on' : 'off'); };
+for (const id of ['musicBtn', 'musicBtn2']) $(id).onclick = () => { music.toggle(); syncMusicBtns(); };
+syncMusicBtns();
+addEventListener('keydown', e => {
+  if ((e.key === 'm' || e.key === 'M') && document.activeElement !== $('name')) { music.toggle(); syncMusicBtns(); }
+});
+// A soft tick when the pointer moves onto a button, a click sound when one is pressed.
+document.addEventListener('mouseover', e => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled || (e.relatedTarget && b.contains(e.relatedTarget))) return;
+  if (b.closest('#menu, #pause')) sfx.uiHover();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled || !b.closest('#menu, #pause, #scorebar')) return;
+  if (b.id === 'quitBtn') sfx.uiBack(); else sfx.uiClick();
+}, true);
+
 const goFullscreen = () => { if (touch && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); };
 $('hostBtn').onclick = () => { initAudio(); goFullscreen(); busy(true); status('Opening arena...'); startHost(playerName()); };
 $('joinBtn').onclick = () => { initAudio(); goFullscreen(); busy(true); status('Connecting to host...'); startJoin(joinCode, playerName()); };
@@ -161,6 +222,7 @@ function leaveGame(msg) {
   $('game-wrap').hidden = true;
   $('menu').hidden = false;
   $('menuBg').hidden = false;
+  music.play('menu');
   busy(false);
   status(msg);
 }
@@ -174,6 +236,7 @@ async function startHost(name, attempt = 0) {
   pr.on('open', id => {
     if (peer !== pr) return;
     myId = id; mode = 'host';
+    setMap(myMap);
     game = new Game(myMap);
     game.addPlayer(id, name, myChar);
     enterGame();
@@ -254,7 +317,7 @@ function nearestEnemy(players, origin) {
   let best = null, bd = 200 * 200;
   for (const p of players) {
     if (p.i === myId || p.s === 'dead' || p.s === 'wait' || p.hid) continue;
-    const dx = wdelta(origin.x, p.x + PW / 2, W), dy = wdelta(origin.y, p.y + 7, H), d = dx * dx + dy * dy;
+    const dx = wdelta(origin.x, p.x + PW / 2, W), dy = origin.y - (p.y + 7), d = dx * dx + dy * dy;
     if (d < bd) { bd = d; best = { x: origin.x + dx, y: origin.y + dy }; }
   }
   return best;
@@ -277,7 +340,7 @@ async function startJoin(code, name) {
       if (d.k === 's') {
         const last = snaps[snaps.length - 1];
         if (last && d.t <= last.t) return; // out-of-order
-        if (d.m !== mapIndex) { setMap(d.m); snaps = []; }
+        if (d.m !== mapKey) { setMap(d.m); snaps = []; }
         syncTiles(d.tl || []);
         d.recv = performance.now();
         snaps.push(d);
@@ -331,11 +394,12 @@ function predictStep(p, inp) {
 
 function reconcile(d) {
   if (!d.me) { pred = null; return; }
+  predGame.wind = d.wd || 0; // sandstorm gusts push the predicted player too
   history = history.filter(e => e.s > d.ak);
   const p = { ...d.me, id: myId, hitSet: new Set(), lc: d.me.lc ? d.me.lc.slice() : null };
   for (const e of history) predictStep(p, e);
   if (pred) { // keep the drawn position continuous and blend the correction out over a few frames
-    offX += wdelta(p.x, pred.x, W); offY += wdelta(p.y, pred.y, H);
+    offX += wdelta(p.x, pred.x, W); offY += p.y - pred.y;
     if (Math.hypot(offX, offY) > 24) offX = offY = 0; // respawn / big correction: just snap
   }
   pred = p;
@@ -375,13 +439,14 @@ function updateHud(view) {
   let banner = '';
   if (view.ph === 'end') banner = view.msg;
   else if (me && me.s === 'wait') banner = 'Joining next round...';
-  else if (list.length === 1) banner = touch ? 'Tap the menu button to invite friends' : 'Press Esc to invite friends';
+  else if (list.length === 1) banner = touch ? 'Tap the menu button to invite friends' : helpKind === 'pad' ? 'Press Start to invite friends' : 'Press Esc to invite friends';
   if (banner !== lastBanner) { $('banner').textContent = banner; $('banner').classList.toggle('soft', list.length === 1 && view.ph !== 'end'); lastBanner = banner; }
 }
 
 function frame(now) {
   if (!mode) return;
   const dt = Math.min(100, now - lastFrame); lastFrame = now;
+  music.play(mapTheme); // each arena has its own tune
   let view = null;
   if (mode === 'host') view = game.snapshot();
   else if (mode === 'client') {
@@ -389,10 +454,10 @@ function frame(now) {
     view = clientView(dt);
     if (view && pred) {
       const frac = predAcc / STEP; // extrapolate within the current tick: smooth on 120/144 Hz screens
-      const x = mod(pred.x + offX + pred.vx * frac, W), y = mod(pred.y + offY + pred.vy * frac, H);
+      const x = mod(pred.x + offX + pred.vx * frac, W), y = pred.y + offY + pred.vy * frac;
       view = { ...view, p: view.p.map(p => p.i !== myId ? p : {
         ...p, x, y, vx: pred.vx, vy: pred.vy, f: pred.f, s: pred.s, b: pred.blk ? 1 : 0, g: pred.g ? 1 : 0,
-        w: pred.w, am: pred.n, aim: pred.aimA, cd: pred.cd, hid: pred.hid > 0 ? 1 : 0, rg: pred.rg > 0 ? 1 : 0,
+        w: pred.w, am: pred.n, cl: pred.cl ? 1 : 0, lt: pred.lit > 0 ? 1 : 0, aim: pred.aimA, cd: pred.cd, hid: pred.hid > 0 ? 1 : 0, rg: pred.rg > 0 ? 1 : 0,
         tm: pred.tm, fz: pred.frz > 0 ? 1 : 0, wt: pred.wet ? 1 : 0, bn: pred.burn > 0 ? 1 : 0,
       }) };
       myPos = { x: pred.x + PW / 2, y: pred.y + 6 };
